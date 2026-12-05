@@ -9,9 +9,10 @@
 import { writeFileSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
-import { gql, decodeParams, summarizeParams, indexerLabel } from './lib/chain.mjs';
+import { gql, decodeParams, summarizeParams, indexerLabel, statsLine } from './lib/chain.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
+const iso = (ts) => new Date(ts < 1e12 ? ts * 1000 : ts).toISOString();
 const tip = (await gql('{ block { height hash timestamp protocolVersion ledgerParameters } }')).block;
 const params = decodeParams(tip.ledgerParameters);
 const summary = summarizeParams(params);
@@ -36,7 +37,8 @@ if (process.argv.includes('--boundary')) {
     boundary = {
       firstLedger9Height: first.height,
       firstLedger9Hash: first.hash,
-      firstLedger9Time: new Date(first.timestamp).toISOString(),
+      firstLedger9Time: iso(first.timestamp),
+      lastLedger8Time: iso(prev.timestamp),
       protocolVersionBefore: prev.protocolVersion,
       protocolVersionAfter: first.protocolVersion,
     };
@@ -47,7 +49,7 @@ const out = {
   network: 'mainnet',
   source: indexerLabel(),
   decoder: '@midnightntwrk/ledger-v9 ' + JSON.parse(readFileSync(join(here, '..', 'node_modules', '@midnightntwrk', 'ledger-v9', 'package.json'), 'utf8')).version,
-  block: { height: tip.height, hash: tip.hash, timestamp: tip.timestamp, iso: new Date(tip.timestamp).toISOString(), protocolVersion: tip.protocolVersion },
+  block: { height: tip.height, hash: tip.hash, timestamp: tip.timestamp, iso: iso(tip.timestamp), protocolVersion: tip.protocolVersion },
   ...(boundary ? { ledger9Boundary: boundary } : {}),
   ...summary,
   ledgerParametersHex: tip.ledgerParameters,
@@ -55,3 +57,4 @@ const out = {
 writeFileSync(join(here, '..', 'data', 'mainnet_params.json'), JSON.stringify(out, null, 2) + '\n');
 const { ledgerParametersHex, ...printable } = out;
 console.log(JSON.stringify(printable, null, 2));
+console.error(statsLine());

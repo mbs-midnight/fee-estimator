@@ -26,23 +26,58 @@ export function indexerLabel() {
   return u.host + u.pathname;
 }
 
-export async function gql(query, tries = 5) {
+// Request accounting, so a run can report how much Blockfrost quota it used.
+export const stats = { requests: 0, retries: 0, byStatus: {} };
+export function statsLine() {
+  return `requests=${stats.requests} retries=${stats.retries} status=${JSON.stringify(stats.byStatus)}`;
+}
+
+class Fatal extends Error {}
+
+// POST a GraphQL query. Retries 429 and 5xx (and network errors) with
+// exponential backoff and jitter, honouring Retry-After; any other 4xx is fatal
+// (a 403 means a bad or wrong-network project id, and retrying won't fix it).
+export async function gql(query, { tries = 8, baseMs = 1000, maxMs = 60000 } = {}) {
   const url = indexerUrl();
   let last;
   for (let a = 0; a < tries; a++) {
+    let wait = Math.min(maxMs, baseMs * 2 ** a) * (0.5 + Math.random());
     try {
+      stats.requests++;
       const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query }) });
+      stats.byStatus[r.status] = (stats.byStatus[r.status] ?? 0) + 1;
       const text = await r.text();
+      if (r.status === 429 || r.status >= 500) {
+        const ra = Number(r.headers.get('retry-after'));
+        if (ra > 0) wait = Math.min(maxMs, ra * 1000);
+        throw new Error(`HTTP ${r.status}: ${text.slice(0, 160)}`);
+      }
       let j;
-      try { j = JSON.parse(text); } catch { throw new Error(`HTTP ${r.status}: ${text.slice(0, 160)}`); }
-      if (j.errors) throw new Error(JSON.stringify(j.errors).slice(0, 300));
+      try { j = JSON.parse(text); } catch { throw new Fatal(`HTTP ${r.status}: ${text.slice(0, 160)}`); }
+      if (r.status >= 400) throw new Fatal(`HTTP ${r.status}: ${text.slice(0, 200)}`);
+      if (j.errors && !j.data) throw new Error(JSON.stringify(j.errors).slice(0, 300));
+      if (j.errors) console.error('graphql partial errors:', JSON.stringify(j.errors).slice(0, 200));
       return j.data;
     } catch (e) {
+      if (e instanceof Fatal) throw e;
       last = e;
-      await new Promise((res) => setTimeout(res, 1500 * (a + 1)));
+      if (a < tries - 1) {
+        stats.retries++;
+        console.error(`retry ${a + 1}/${tries - 1} in ${Math.round(wait)} ms: ${String(e.message).slice(0, 120)}`);
+        await new Promise((res) => setTimeout(res, wait));
+      }
     }
   }
   throw last;
+}
+
+// Raw response headers of a trivial query, for the preflight version check.
+export async function probeHeaders() {
+  stats.requests++;
+  const r = await fetch(indexerUrl(), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ __typename }' }) });
+  stats.byStatus[r.status] = (stats.byStatus[r.status] ?? 0) + 1;
+  await r.text();
+  return Object.fromEntries(r.headers.entries());
 }
 
 export const hexToBytes = (h) => Uint8Array.from(h.match(/.{2}/g).map((x) => parseInt(x, 16)));

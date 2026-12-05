@@ -11,7 +11,8 @@
     "presets": "node scripts/derive_presets.mjs",
     "test": "node --test src/model.test.mjs",
     "netparams": "node --env-file-if-exists=.env.mainnet scripts/netparams.mjs",
-    "scan": "node --env-file-if-exists=.env.mainnet scripts/scan_mainnet.mjs"
+    "scan": "node --env-file-if-exists=.env.mainnet scripts/scan_mainnet.mjs",
+    "preflight": "node --env-file-if-exists=.env.mainnet scripts/preflight.mjs"
   },
   "dependencies": {
     "react": "^19.2.4",

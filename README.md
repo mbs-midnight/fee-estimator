@@ -142,11 +142,16 @@ schema part in one request and fails as `schema_mismatch`, naming what's missing
 To test a new source before relying on it:
 
 1. Set the secrets and variable above.
-2. Actions → refresh → Run workflow, with mode `daily`, `commit_branch` set to a
-   scratch branch (not `main`), and `heartbeat_branch` set to e.g. `heartbeat-test`
-   so the live page isn't affected.
-3. Check the run summary: source host, tip height, request count, and no failure
-   class. Then run `weekly` the same way to exercise the scan and the gate.
+2. Actions → refresh → Run workflow, with mode `daily` and **dry run** checked
+   (the default). A dry run writes the heartbeat only to `heartbeat-test`,
+   commits nothing, and opens or closes no issues. It reports everything,
+   including what a real run would have committed, in the run summary. The
+   live page and `main` are untouched.
+3. Check the summary: source host, tip height, request count, and no failure
+   class. Then run `weekly` the same way (dry run) to exercise the scan, the
+   gate and the per-family preset rules (about 760 requests).
+4. Once both pass, the next scheduled run uses the new source for real.
+   Scheduled runs are never dry runs and always write the real `heartbeat`.
 
 Locally: put the same three values in `.env.mainnet` and run `npm run preflight`
 or `node --env-file=.env.mainnet scripts/refresh/run.mjs daily` (it writes only

@@ -29,14 +29,14 @@ on:
         type: choice
         options: [daily, weekly, keepalive]
         default: daily
+      dry_run:
+        description: Dry run (heartbeat-test only, no commit, no issues; results in the run summary)
+        type: boolean
+        default: true
       commit_branch:
-        description: Branch to commit refreshed data to (main deploys to production)
+        description: Branch to commit refreshed data to when not a dry run (main deploys to production)
         type: string
         default: main
-      heartbeat_branch:
-        description: Branch for last_checked.json (the page reads `heartbeat`)
-        type: string
-        default: heartbeat
 
 permissions:
   contents: write
@@ -53,8 +53,10 @@ jobs:
     timeout-minutes: 90
     env:
       MODE: ${{ inputs.mode || (github.event.schedule == '17 5 * * 1' && 'weekly') || 'daily' }}
+      # Scheduled runs are never dry runs and always write the real heartbeat.
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
       COMMIT_BRANCH: ${{ inputs.commit_branch || 'main' }}
-      HEARTBEAT_BRANCH: ${{ inputs.heartbeat_branch || 'heartbeat' }}
+      HEARTBEAT_BRANCH: ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) && 'heartbeat-test' || 'heartbeat' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -112,7 +114,7 @@ jobs:
 
       - name: Commit refreshed data to ${{ env.COMMIT_BRANCH }}
         id: commit
-        if: steps.status.outputs.ok == 'true' && steps.status.outputs.changed == 'true' && steps.tests.outcome == 'success'
+        if: env.DRY_RUN != 'true' && steps.status.outputs.ok == 'true' && steps.status.outputs.changed == 'true' && steps.tests.outcome == 'success'
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -140,7 +142,7 @@ jobs:
           git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:$HEARTBEAT_BRANCH"
 
       - name: Issues
-        if: always() && steps.status.outcome == 'success'
+        if: always() && steps.status.outcome == 'success' && env.DRY_RUN != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/refresh/issues.mjs
@@ -174,7 +176,10 @@ jobs:
         with:
           ref: main
       - name: Touch data/keepalive.json on main
+        env:
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
         run: |
+          if [ "$DRY_RUN" = "true" ]; then echo "dry run: would commit data/keepalive.json to main" >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
           printf '{\n  "note": "Monthly commit so GitHub keeps scheduled workflows enabled (public repos disable them after 60 days without activity). vercel.json skips the deploy for a commit that touches only this file.",\n  "at": "%s"\n}\n' "$(date -u +%FT%TZ)" > data/keepalive.json
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

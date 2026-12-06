@@ -28,3 +28,38 @@ test('fullBlockPhrase: writes keep "a full block of"; the others say what fills'
   assert.equal(fullBlockPhrase('read'), 'filling a whole block’s reads costs');
   assert.equal(fullBlockPhrase('compute'), 'filling a whole block’s compute costs');
 });
+
+import { mainnetToday } from './copy.js';
+import { feeDust, clampFactors } from './model.js';
+
+const params = JSON.parse(readFileSync(new URL('./params.json', import.meta.url), 'utf8'));
+const presets = JSON.parse(readFileSync(new URL('./presets.json', import.meta.url), 'utf8'));
+const call = presets.presets.find((p) => p.id === 'call_typical');
+const today = (o = {}) => mainnetToday({ params, presets, feeDust, clampFactors, ...o });
+
+test('mainnetToday: every number comes from params.json and presets.json when there is no heartbeat', () => {
+  const t = today({ heartbeat: null });
+  assert.equal(t.source, 'build');
+  assert.equal(t.floor, params.minBlockPrice);
+  assert.equal(t.ratio, 1 / params.costDimensionMinRatio);
+  assert.equal(t.dominant, params.scenarios.find((s) => s.current).dominant);
+  assert.equal(t.typicalCallDust, feeDust(call.frac, params.overallPrice, params.scenarios.find((s) => s.current).factors));
+  // Change the inputs and the outputs follow: nothing is typed in.
+  const p2 = { ...params, minBlockPrice: 20, overallPrice: 20, costDimensionMinRatio: 0.2 };
+  const t2 = mainnetToday({ params: p2, presets, feeDust, clampFactors, heartbeat: null });
+  assert.equal(t2.floor, 20);
+  assert.equal(t2.ratio, 5);
+  assert.ok(Math.abs(t2.typicalCallDust / t.typicalCallDust - 2) < 1e-12);
+});
+
+test('mainnetToday: a healthy heartbeat overrides price and resource; an unhealthy one does not', () => {
+  const hb = { status: 'ok', live: { medianPrice: 12.5, dominant: 'block', settledState: 'settled' } };
+  const t = today({ heartbeat: hb });
+  assert.equal(t.source, 'heartbeat');
+  assert.equal(t.price, 12.5);
+  assert.equal(t.aboveFloor, true);
+  assert.equal(t.dominant, 'block');
+  assert.equal(t.typicalCallDust, feeDust(call.frac, 12.5, clampFactors('block', params.costDimensionMinRatio)));
+  assert.equal(today({ heartbeat: { ...hb, status: 'source_unavailable' } }).source, 'build');
+  assert.equal(today({ heartbeat: undefined }).source, 'build');
+});

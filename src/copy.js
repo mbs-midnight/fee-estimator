@@ -36,3 +36,32 @@ export function fullBlockPhrase(dominant) {
     default: return `a full block of ${DIM_LABEL[dominant] ?? dominant} costs`;
   }
 }
+
+// The numbers behind "Mainnet today". Nothing is typed in:
+//   floor, 4x ratio    params.json (min_block_price, cost_dimension_min_ratio),
+//                      rewritten by the daily refresh on any governance change
+//   price, dominant    the heartbeat's last-day median when a healthy heartbeat
+//                      loaded (it can be newer than this build); else params.json
+//   typical call fee   presets.json's call_typical shape, priced at that price
+//                      and the factors for that resource (clamp set if settled)
+export function mainnetToday({ params, presets, heartbeat, feeDust, clampFactors }) {
+  const live = heartbeat?.status === 'ok' && heartbeat.live ? heartbeat.live : null;
+  const current = params.scenarios.find((s) => s.current);
+  const floor = params.minBlockPrice;
+  const price = live?.medianPrice ?? params.overallPrice;
+  const dominant = live?.dominant ?? current.dominant;
+  const settled = live ? live.settledState !== 'unsettled' : current.settled;
+  const factors = dominant === current.dominant ? current.factors
+    : settled ? clampFactors(dominant, params.costDimensionMinRatio) : params.liveFactors;
+  const call = presets.presets.find((p) => p.id === 'call_typical');
+  return {
+    floor,
+    price,
+    aboveFloor: price > floor * 1.001,
+    ratio: 1 / params.costDimensionMinRatio,
+    dominant,
+    settled,
+    typicalCallDust: call ? feeDust(call.frac, price, factors) : null,
+    source: live ? 'heartbeat' : 'build',
+  };
+}

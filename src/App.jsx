@@ -2,9 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import presetsData from './presets.json';
 import PARAMS from './params.json';
 import { HEARTBEAT_URL, banner as bannerFor, stampText, calibrationLine } from './status.js';
-import { switchHistory, fullBlockPhrase, DIM_LABEL } from './copy.js';
+import { switchHistory, fullBlockPhrase, mainnetToday, DIM_LABEL } from './copy.js';
 import {
-  budget, feeDust, feeAnatomy, priceMultiplier, blocksToMultiply,
+  budget, feeDust, feeAnatomy, priceMultiplier, blocksToMultiply, clampFactors,
   DUST_CAP_PER_NIGHT, DUST_PER_NIGHT_PER_DAY, TIME_TO_CAP_S, SPECKS_PER_DUST, BLOCK_TIME_S,
 } from './model.js';
 
@@ -179,7 +179,8 @@ export default function App() {
   const anatomyPreset = byId[anatomyId];
   const anatomy = feeAnatomy(anatomyPreset.frac, price, FACTORS);
   const deficit = result.surplusPerDay < 0;
-  const typicalCall = feeDust(byId.call_typical.frac, PARAMS.overallPrice, CURRENT.factors);
+  const today = mainnetToday({ params: PARAMS, presets: presetsData, heartbeat, feeDust, clampFactors });
+  const todayDim = DIM_LABEL[today.dominant];
 
   const update = (key, patch) => setRows((rs) => rs.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   const remove = (key) => setRows((rs) => rs.filter((r) => r.key !== key));
@@ -441,12 +442,12 @@ export default function App() {
       <section className="panel" style={{ marginTop: 22 }}>
         <h2>Mainnet today</h2>
         <p className="today">
-          Fees are live: {PARAMS.priceAboveFloor
-            ? <>the block price is {PARAMS.overallPrice.toFixed(2)}, above its ledger-9 floor of {FLOOR}</>
-            : <>the block price is at its ledger-9 floor of {FLOOR}</>}, and a typical contract call costs about {fmt(typicalCall, 2)} DUST.{' '}
-          {CURRENT.settled
-            ? <>{DIM_LABEL[CURRENT.dominant][0].toUpperCase() + DIM_LABEL[CURRENT.dominant].slice(1)} {PLURAL[CURRENT.dominant] ? 'are' : 'is'} the bottleneck, priced at {fmt(RATIO, 0)}&times; the other resources (<See to="fee-factors">why</See>).</>
-            : <>The resource prices are shifting; {DIM_LABEL[CURRENT.dominant]} {PLURAL[CURRENT.dominant] ? 'are' : 'is'} the most expensive (<See to="fee-factors">why</See>).</>}{' '}
+          Fees are live: {today.aboveFloor
+            ? <>the block price is {today.price.toFixed(2)}, above its ledger-9 floor of {today.floor}</>
+            : <>the block price is at its ledger-9 floor of {today.floor}</>}, and a typical contract call costs about {fmt(today.typicalCallDust, 2)} DUST.{' '}
+          {today.settled
+            ? <>{todayDim[0].toUpperCase() + todayDim.slice(1)} {PLURAL[today.dominant] ? 'are' : 'is'} the bottleneck, priced at {fmt(today.ratio, 0)}&times; the other resources (<See to="fee-factors">why</See>).</>
+            : <>The resource prices are shifting; {todayDim} {PLURAL[today.dominant] ? 'are' : 'is'} the most expensive (<See to="fee-factors">why</See>).</>}{' '}
           NIGHT generates DUST only once it&rsquo;s <See to="holding-night">registered</See>.
         </p>
       </section>

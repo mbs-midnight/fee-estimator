@@ -2,16 +2,24 @@ import { useMemo, useState } from 'react';
 import presetsData from './presets.json';
 import {
   budget, feeDust, feeAnatomy, priceMultiplier, blocksToMultiply,
-  DUST_CAP_PER_NIGHT, DUST_PER_NIGHT_PER_DAY, TIME_TO_CAP_S, FLOOR_PRICE_LEDGER9,
-  FLOOR_PRICE_LEDGER8, SPECKS_PER_DUST, BLOCK_TIME_S,
+  DUST_CAP_PER_NIGHT, DUST_PER_NIGHT_PER_DAY, TIME_TO_CAP_S, SPECKS_PER_DUST, BLOCK_TIME_S,
 } from './model.js';
 
 const PRESETS = presetsData.presets;
-const FACTORS = presetsData.feeFactors;
+const PARAMS = presetsData.params;
+const FLOOR = PARAMS.minBlockPrice;
+const A = PARAMS.priceAdjustmentA;
+const REGIMES = presetsData.feeRegimes;
+const LIMITS = presetsData.blockLimits;
 const byId = Object.fromEntries(PRESETS.map((p) => [p.id, p]));
+const DIM_LABEL = { read: 'disk reads', compute: 'compute', block: 'block space', write: 'state writes' };
+const fDate = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const STAMP = `Ledger 9 · parameters as of mainnet block ${PARAMS.height.toLocaleString('en-US')} (${fDate(PARAMS.timestamp)}) · ${PARAMS.regime.statement}`;
+const isMainnet = (p) => p.source.net === 'mainnet';
+const sourceLabel = (p) => (isMainnet(p) ? `mainnet #${p.source.height.toLocaleString('en-US')}` : `built on ${p.source.net}, priced at mainnet parameters`);
 
 const PRICE_SCENARIOS = [
-  { id: 'floor', label: 'Floor (10)', mult: 1, desc: 'The ledger-9 minimum block price. Where stagenet sits today and where the price rests whenever blocks stay under 50% full.' },
+  { id: 'floor', label: 'Floor (10)', mult: 1, desc: 'The ledger-9 minimum block price, min_block_price. Mainnet has sat here since the upgrade on 6 Nov 2026, and the price rests here whenever blocks stay under 50% full.' },
   { id: 'x2', label: '2×', mult: 2, desc: 'Sustained blocks above half full push the price up geometrically. 2× takes about 6 minutes at 75% fullness.' },
   { id: 'x5', label: '5×', mult: 5, desc: 'About 15 minutes at 75% fullness, or 35 minutes at 60%.' },
   { id: 'x10', label: '10×', mult: 10, desc: 'About 21 minutes at 75% fullness. The price has no ceiling; it falls back at the same rate once blocks drop under 50%.' },
@@ -77,19 +85,22 @@ export default function App() {
   const [inflightSeconds, setInflightSeconds] = useState(30);
   const [utxosPerWallet, setUtxosPerWallet] = useState(10);
   const [anatomyId, setAnatomyId] = useState('call_typical');
+  const [regimeId, setRegimeId] = useState(REGIMES.find((r) => r.current).id);
+  const regime = REGIMES.find((r) => r.id === regimeId);
+  const FACTORS = regime.factors;
 
   const fullnessBlocks = Math.max(fullMinutes, 0) * 60 / BLOCK_TIME_S;
-  const fullnessMult = Math.max(Math.pow(priceMultiplier(fullness / 100), fullnessBlocks), 1); // the floor holds below 50%
+  const fullnessMult = Math.max(Math.pow(priceMultiplier(fullness / 100, A), fullnessBlocks), 1); // the floor holds below 50%
   const mult = scenario === 'custom' ? Math.max(customMult, 0)
     : scenario === 'fullness' ? fullnessMult
     : PRICE_SCENARIOS.find((s) => s.id === scenario).mult;
-  const recoveryMinutes = fullnessMult > 1 ? blocksToMultiply(1 / fullnessMult, 1 - fullness / 100) * BLOCK_TIME_S / 60 : 0;
-  const price = FLOOR_PRICE_LEDGER9 * mult;
+  const recoveryMinutes = fullnessMult > 1 ? blocksToMultiply(1 / fullnessMult, 1 - fullness / 100, A) * BLOCK_TIME_S / 60 : 0;
+  const price = FLOOR * mult;
 
   const result = useMemo(() => budget({
     rows: rows.map((r) => ({ ...r, frac: byId[r.presetId].frac, recipients: byId[r.presetId].recipients })),
     price, factors: FACTORS, bufferPct, nightUsd, peakTxPerHour, peakHours, inflightSeconds, utxosPerWallet,
-  }), [rows, price, bufferPct, nightUsd, peakTxPerHour, peakHours, inflightSeconds, utxosPerWallet]);
+  }), [rows, price, FACTORS, bufferPct, nightUsd, peakTxPerHour, peakHours, inflightSeconds, utxosPerWallet]);
 
   const anatomyPreset = byId[anatomyId];
   const anatomy = feeAnatomy(anatomyPreset.frac, price, FACTORS);
@@ -106,8 +117,9 @@ export default function App() {
         <h1>NIGHT Estimator</h1>
         <p className="lede">
           How much NIGHT must a DApp hold to pay its users&rsquo; DUST fees indefinitely? Every fee here is computed
-          with the ledger&rsquo;s own formula from the measured cost of a real transaction, not a rule of thumb.
+          with the ledger&rsquo;s own formula from the measured cost of a real mainnet transaction, not a rule of thumb.
         </p>
+        <p className="stamp">{STAMP}</p>
       </header>
 
       <div className="grid">
@@ -158,7 +170,7 @@ export default function App() {
                   </Field>
                 </div>
                 <p className="muted">
-                  Each block multiplies the price by {priceMultiplier(fullness / 100).toFixed(5)}
+                  Each block multiplies the price by {priceMultiplier(fullness / 100, A).toFixed(5)}
                   {fullness > 50 ? (
                     <> &rarr; after {Math.round(fullnessBlocks)} blocks the price is <b>{fmt(fullnessMult, 2)}&times;</b> the floor.
                     Once blocks fall back to {100 - fullness}% full it takes about {fmt(recoveryMinutes, 0)} minutes to return to the floor.</>
@@ -180,10 +192,28 @@ export default function App() {
               <code>overall_price</code> = {fmt(price, 2)}. Fees scale linearly with it.
             </p>
             <p className="muted">
-              This is the price of one <em>full block</em>, not a minimum per transaction. A transaction pays for the fraction of a
-              block it consumes, so at the floor a call that uses 2% of a block costs about 0.2 DUST. State writes are priced at four
-              times the rate of the other dimensions, which is why a full block of writes costs about {fmt(FLOOR_PRICE_LEDGER9 * FACTORS.write * mult, 1)} DUST
-              and a contract deployment can exceed the block price while using only 59% of the write budget.
+              The 2&times; to 10&times; scenarios scale the price only. Under load concentrated in one dimension, that dimension&rsquo;s
+              factor would also rise, so heavy-write workloads are understated.
+            </p>
+            <h3>Fee regime</h3>
+            <div className="pills" role="group">
+              {REGIMES.map((r) => (
+                <button key={r.id} className="pill" aria-pressed={regimeId === r.id} onClick={() => setRegimeId(r.id)}>
+                  {r.label} {r.current ? `(since ${fDate(r.from)})` : `(${fDate(r.from)} – ${fDate(r.to)})`}
+                </button>
+              ))}
+            </div>
+            <p className="muted" style={{ marginTop: 8 }}>
+              The four per-dimension factors follow whichever dimension the network is filling: that one is priced at
+              {' '}{fmt(1 / PARAMS.costDimensionMinRatio, 0)}&times; the others ({FACTORS.read.toFixed(3)} / {FACTORS.compute.toFixed(3)} / {FACTORS.block.toFixed(3)} / {FACTORS.write.toFixed(3)}{' '}
+              for reads / compute / block space / writes).
+            </p>
+            <p className="muted">
+              The price is for one <em>full block</em>, not a minimum per transaction. A transaction pays for the fraction of a
+              block it consumes. Right now {DIM_LABEL[regime.dominant]} cost {fmt(1 / PARAMS.costDimensionMinRatio, 0)}&times; the other
+              dimensions, so a full block of {DIM_LABEL[regime.dominant]} costs about {fmt(price * FACTORS[regime.dominant], 1)} DUST.
+              {byId.deploy && <> A contract deployment that writes {(byId.deploy.frac.bytes_written * 100).toFixed(0)}% of the block&rsquo;s write
+              budget costs {fmt(feeDust(byId.deploy.frac, price, FACTORS), 2)} DUST.</>}
             </p>
           </section>
 
@@ -194,7 +224,7 @@ export default function App() {
               <Field label="NIGHT price (USD)" help="Only used for the dollar figures."><Num value={nightUsd} onChange={setNightUsd} step={0.01} /></Field>
               <Field label="Peak transactions per hour" help="The busiest hour you expect to sponsor."><Num value={peakTxPerHour} onChange={setPeakTxPerHour} step={50} /></Field>
               <Field label="Peak lasts (hours)"><Num value={peakHours} onChange={setPeakHours} step={0.5} /></Field>
-              <Field label="Seconds per transaction in flight" help="Prove + submit + confirm. Unshielded transfers prove in 1–5 s on stagenet; contract calls take longer; a 70 KB shielded transfer took 84 s."><Num value={inflightSeconds} onChange={setInflightSeconds} step={5} /></Field>
+              <Field label="Seconds per transaction in flight" help="Prove + submit + confirm. Measured on stagenet in September 2026, before proof server 9.0: unshielded transfers proved in 1–5 s, contract calls took longer, a 70 KB shielded transfer took 84 s."><Num value={inflightSeconds} onChange={setInflightSeconds} step={5} /></Field>
               <Field label="NIGHT UTXOs per wallet" help="Each NIGHT UTXO backs one DUST UTXO and can have one transaction in flight. Keep them equal-sized."><Num value={utxosPerWallet} onChange={setUtxosPerWallet} min={1} step={1} /></Field>
             </div>
           </section>
@@ -207,7 +237,7 @@ export default function App() {
               </select>
             </Field>
             <p className="small">
-              {anatomyPreset.note} Source: {anatomyPreset.source.net} block {anatomyPreset.source.height.toLocaleString('en-US')},{' '}
+              {anatomyPreset.note} Source: {sourceLabel(anatomyPreset)},{' '}
               {anatomyPreset.source.bytes.toLocaleString('en-US')} B, {anatomyPreset.source.bytesWritten.toLocaleString('en-US')} B written.
             </p>
             <div className="anatomy">
@@ -234,8 +264,8 @@ export default function App() {
                 <tr><td>state written</td><td className="num">{fmt(anatomy.writeDust, 4)} DUST</td><td className="num">{(anatomy.writeShare * 100).toFixed(0)}%</td></tr>
                 <tr><td>storage churn</td><td className="num">{fmt(anatomy.churnDust, 4)} DUST</td><td className="num">{(anatomy.churnShare * 100).toFixed(0)}%</td></tr>
                 <tr><td><b>fee at this price</b></td><td className="num"><b>{fmt(anatomy.totalDust, 4)} DUST</b></td><td className="num">
-                  {anatomyPreset.source.net === 'stagenet' && mult === 1 && (
-                    <span className="muted">charged {fmt(Number(anatomyPreset.source.feeSpeck) / SPECKS_PER_DUST, 4)}</span>
+                  {isMainnet(anatomyPreset) && (
+                    <span className="muted">mainnet charged {fmt(Number(anatomyPreset.source.feeSpeck) / SPECKS_PER_DUST, 4)}</span>
                   )}
                 </td></tr>
               </tbody>
@@ -289,10 +319,14 @@ export default function App() {
             </div>
             <p className="muted" style={{ marginTop: 10 }}>
               The wallet SDK tracks pending DUST per DUST UTXO, and every NIGHT UTXO backs exactly one DUST UTXO, so a wallet can have as
-              many transactions in flight as it has NIGHT UTXOs. Verified on stagenet: a wallet with 6 DUST coins pre-proved 6 transactions
-              before submitting any. Each UTXO pays fees only from its own DUST, so split the holding into equal UTXOs that each hold more
-              than one fee. The balancer picks the smallest coin first and drains tiny coins into whatever it builds, so avoid leaving crumbs.
-              Registering the wallet&rsquo;s DUST address is a one-time {fmt(feeDust(byId.dust_registration.frac, price, FACTORS), 3)} DUST transaction.
+              many transactions in flight as it has NIGHT UTXOs. Verified on stagenet with Wallet SDK 1.x: a wallet with 6 DUST coins
+              pre-proved 6 transactions before submitting any. Not yet re-verified on Wallet SDK 2, which mainnet requires. Each UTXO pays
+              fees only from its own DUST, so split the holding into equal UTXOs that each hold more than one fee. The balancer picks the
+              smallest coin first and drains tiny coins into whatever it builds, so avoid leaving crumbs.
+              {byId.dust_registration
+                ? <> Registering NIGHT held on Midnight for DUST generation is a one-time {fmt(feeDust(byId.dust_registration.frac, price, FACTORS), 3)} DUST
+                  transaction per batch of UTXOs ({sourceLabel(byId.dust_registration)}).</>
+                : <> Registering NIGHT held on Midnight for DUST generation is a one-time transaction; its fee isn&rsquo;t measured yet.</>}
             </p>
           </section>
         </div>
@@ -301,19 +335,28 @@ export default function App() {
       <section className="panel" style={{ marginTop: 22 }}>
         <h2>Mainnet today</h2>
         <p>
-          Mainnet and preview run ledger 8, whose price floor is <code>{FLOOR_PRICE_LEDGER8.toExponential(2)}</code>. The price fell to that
-          floor within two hours of genesis and has stayed there, so every mainnet transaction costs exactly 1 SPECK
-          (10<sup>&minus;15</sup> DUST). Sponsoring fees on mainnet today is free. Stagenet runs ledger 9, which adds a
-          <code>min_block_price</code> of 10; everything above is priced at that floor, which is what mainnet will charge after it upgrades.
-          The block limits and the per-operation cost model are identical on all three networks, so a transaction that costs
-          0.20 DUST on stagenet will cost 0.20 DUST on mainnet at the same price.
+          Mainnet has run ledger 9 since 6 November 2026 (block 3,346,139). Ledger 9 floors the block price at
+          <code>min_block_price</code> = {FLOOR}, and mainnet has sat at that floor ever since, so sponsoring fees costs real DUST: a
+          typical contract call is about {fmt(feeDust(byId.call_typical.frac, FLOOR, REGIMES.find((r) => r.current).factors), 2)} DUST. Every preset above is a
+          real mainnet transaction, and the fee this page computes for it matches what mainnet charged to within 0.0001%, at the
+          parameters of the block it landed in.
+        </p>
+        <p>
+          The per-dimension factors are not fixed. They sit at the <code>cost_dimension_min_ratio</code> clamp: whichever dimension the
+          network is filling is priced at {fmt(1 / PARAMS.costDimensionMinRatio, 0)}&times; the others. From 8 to 22 November that was block space; since
+          22 November it has been state writes. Use the regime toggle above to see both.
+        </p>
+        <p>
+          <b>Holding NIGHT for DUST.</b> NIGHT generates DUST only once it is registered. cNIGHT on Cardano registers on Cardano. NIGHT
+          held on Midnight needs a <code>registerNightUtxosForDustGeneration</code> transaction first. The cNIGHT to Midnight NIGHT bridge
+          has shipped but is switched off until governance enables it.
         </p>
       </section>
 
       <section className="panel" style={{ marginTop: 18 }}>
         <h2>How the price moves</h2>
         <p>
-          After every block the price is multiplied by 1 + logit(fullness)/100. Exactly 1 at 50% full; above that the price
+          After every block the price is multiplied by 1 + logit(fullness)/{A}. Exactly 1 at 50% full; above that the price
           climbs geometrically, below it the price decays until it hits the floor. There is no ceiling. The buffer and the
           price scenario above are how you plan for this.
         </p>
@@ -322,8 +365,8 @@ export default function App() {
             <thead><tr><th>Sustained fullness</th><th className="num">Per-block multiplier</th><th className="num">Price doubles in</th><th className="num">10&times; in</th></tr></thead>
             <tbody>
               {[0.55, 0.6, 0.75, 0.9, 0.99].map((u) => {
-                const m = priceMultiplier(u);
-                const b2 = blocksToMultiply(2, u), b10 = blocksToMultiply(10, u);
+                const m = priceMultiplier(u, A);
+                const b2 = blocksToMultiply(2, u, A), b10 = blocksToMultiply(10, u, A);
                 return (
                   <tr key={u}>
                     <td>{(u * 100).toFixed(0)}%</td>
@@ -342,16 +385,16 @@ export default function App() {
         <h2>The shapes, measured</h2>
         <div className="scroll">
           <table className="plain">
-            <thead><tr><th>Shape</th><th>Source</th><th className="num">Bytes</th><th className="num">Written</th><th className="num">Fee at floor</th><th className="num">Charged</th></tr></thead>
+            <thead><tr><th>Shape</th><th>Source</th><th className="num">Bytes</th><th className="num">Written</th><th className="num">Fee at floor, this regime</th><th className="num">Mainnet charged</th></tr></thead>
             <tbody>
               {PRESETS.map((p) => (
                 <tr key={p.id}>
                   <td>{p.label}</td>
-                  <td className="muted">{p.source.net} #{p.source.height.toLocaleString('en-US')}</td>
+                  <td className="muted">{sourceLabel(p)}</td>
                   <td className="num">{p.source.bytes.toLocaleString('en-US')}</td>
                   <td className="num">{p.source.bytesWritten.toLocaleString('en-US')}</td>
-                  <td className="num">{fmt(feeDust(p.frac, FLOOR_PRICE_LEDGER9, FACTORS), 3)} DUST</td>
-                  <td className="num muted">{p.source.net === 'stagenet' ? `${fmt(Number(p.source.feeSpeck) / SPECKS_PER_DUST, 3)} DUST` : '1 SPECK (ledger-8 floor)'}</td>
+                  <td className="num">{fmt(feeDust(p.frac, FLOOR, FACTORS), 3)} DUST</td>
+                  <td className="num muted">{isMainnet(p) ? `${fmt(Number(p.source.feeSpeck) / SPECKS_PER_DUST, 3)} DUST` : '—'}</td>
                 </tr>
               ))}
             </tbody>
@@ -361,24 +404,29 @@ export default function App() {
           <summary>Fee formula and constants</summary>
           <p className="small" style={{ marginTop: 8 }}>
             <code>fee = overall_price &times; ( max(f<sub>read</sub>&middot;read, f<sub>compute</sub>&middot;compute, f<sub>size</sub>&middot;size) + f<sub>write</sub>&middot;(written + churned) )</code>,
-            with each cost expressed as a fraction of its block limit (2.000 s, 2.000 s, 1,000,000 B, 50,000 B, 50,000,000 B).
-            The per-dimension factors were {FACTORS.read.toFixed(3)} / {FACTORS.compute.toFixed(3)} / {FACTORS.block.toFixed(3)} / {FACTORS.write.toFixed(3)} on
-            stagenet when the data was taken; they drift slowly and the model treats them as fixed, which is why modeled and charged
-            fees differ by up to about 2%.
+            with each cost expressed as a fraction of its block limit ({(LIMITS.read_time / 1e12).toFixed(3)} s, {(LIMITS.compute_time / 1e12).toFixed(3)} s,{' '}
+            {LIMITS.block_usage.toLocaleString('en-US')} B, {LIMITS.bytes_written.toLocaleString('en-US')} B, {LIMITS.bytes_churned.toLocaleString('en-US')} B),
+            from <code>FeePrices::overall_cost</code> in the ledger-9 source. Since ledger 9.1.0.1 each segment&rsquo;s writes are netted
+            against its own deletions before the costs are summed, so a transcript in the fallible segment no longer costs more than the same
+            transcript in the guaranteed one. Factors in this regime: {FACTORS.read.toFixed(4)} / {FACTORS.compute.toFixed(4)} / {FACTORS.block.toFixed(4)} / {FACTORS.write.toFixed(4)}.
+            The compute cost already includes the ledger&rsquo;s validation, guaranteed and fallible factors
+            ({PARAMS.costModelFactors.validation_factor} / {PARAMS.costModelFactors.guaranteed_factor} / {PARAMS.costModelFactors.fallible_factor}).
           </p>
           <p className="small">
             DUST: 1 NIGHT backs {DUST_CAP_PER_NIGHT} DUST of capacity and generates 8,267 SPECK per STAR per second, which is {DUST_PER_NIGHT_PER_DAY.toFixed(4)} DUST
-            per NIGHT per day; an empty reservoir fills in {(TIME_TO_CAP_S / 86400).toFixed(2)} days. Generation stops at the cap and
+            per NIGHT per day; an empty reservoir fills in {TIME_TO_CAP_S.toLocaleString('en-US')} s ({(TIME_TO_CAP_S / 86400).toFixed(1)} days). Generation stops at the cap and
             resumes as soon as DUST is spent, so <em>NIGHT held &times; {DUST_PER_NIGHT_PER_DAY.toFixed(3)} = the most DUST you can burn per day forever.</em>
           </p>
         </details>
       </section>
 
       <footer>
-        Calibrated on {presetsData.counts.mainnet + presetsData.counts.preview + presetsData.counts.stagenet} transactions costed with
-        <code>Transaction.cost(params)</code> against live ledger parameters on 3 September 2026: mainnet ({presetsData.counts.mainnet}),
-        preview ({presetsData.counts.preview}), stagenet ({presetsData.counts.stagenet}). Regenerate the presets with <code>npm run presets</code>.
-        Block time 6.000 s on mainnet and stagenet, 6.018 s on preview. Ledger-level costs only; proving time and mempool ingest are not modeled.
+        <p className="stamp">{STAMP}</p>
+        Calibrated on {presetsData.counts.mainnet.toLocaleString('en-US')} ledger-9 mainnet transactions (blocks{' '}
+        {presetsData.counts.range[0].toLocaleString('en-US')}&ndash;{presetsData.counts.range[1].toLocaleString('en-US')}), each costed with
+        <code>Transaction.cost(params)</code> at its parent block&rsquo;s parameters and compared with the fee it was charged. Regenerate with
+        {' '}<code>npm run scan</code>, <code>npm run analyze</code>, <code>npm run presets</code>. Governance can change any of these parameters.
+        Ledger-level costs only; proving time and mempool ingest are not modeled.
       </footer>
     </div>
   );

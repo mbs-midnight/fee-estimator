@@ -1,9 +1,19 @@
 // model.js -- the arithmetic behind the estimator. Pure functions, no React.
 //
 // Sources (all read from midnightntwrk/midnight-ledger, not from documentation):
-//   fee      base-crypto/src/cost_model.rs  FeePrices::overall_cost
-//   dust     ledger/src/dust.rs             INITIAL_DUST_PARAMETERS, generation math
-//   pricing  base-crypto/src/cost_model.rs  price_adjustment_function (1 + logit(u)/a)
+// ledger-9 branch, commit b3a2d07 (2026-11-30):
+//   fee      base-crypto/src/cost_model.rs:408  FeePrices::overall_cost
+//            ledger/src/structure.rs:2290       Transaction::fees = overall_cost(normalize(cost()))
+//            ledger/src/structure.rs:2486       application_cost: each segment's writes are netted
+//                                               against its own deletions (9.1.0.1) before the
+//                                               segments are summed, so the formula below, applied
+//                                               to tx.cost(), needs no per-segment term
+//   dust     ledger/src/dust.rs:1453            INITIAL_DUST_PARAMETERS, generation math
+//   pricing  base-crypto/src/cost_model.rs:354  update_from_fullness; :833 price_adjustment_function
+//            ledger/src/semantics.rs:1725       overall_price floored at min_block_price
+//
+// Live parameter values (price floor, factors, a, cost_dimension_min_ratio) come
+// from src/presets.json, decoded from mainnet ledgerParameters.
 
 // ---- protocol constants -------------------------------------------------------
 export const SPECKS_PER_DUST = 1e15;
@@ -11,9 +21,7 @@ export const STARS_PER_NIGHT = 1e6;
 export const NIGHT_DUST_RATIO = 5e9;        // SPECK of capacity per STAR  -> 5 DUST per NIGHT
 export const GENERATION_DECAY_RATE = 8267;  // SPECK per STAR per second
 export const BLOCK_TIME_S = 6;
-export const PRICE_ADJUSTMENT_A = 100;
-export const FLOOR_PRICE_LEDGER9 = 10;      // min_block_price in ledger-9 parameters (stagenet)
-export const FLOOR_PRICE_LEDGER8 = 5.421010862427522e-18; // MIN_COST, where mainnet and preview sit today
+export const PRICE_ADJUSTMENT_A = 100;      // default only; pass presets.params.priceAdjustmentA
 
 export const DUST_CAP_PER_NIGHT = NIGHT_DUST_RATIO * STARS_PER_NIGHT / SPECKS_PER_DUST; // 5
 export const DUST_PER_NIGHT_PER_DAY = GENERATION_DECAY_RATE * STARS_PER_NIGHT * 86400 / SPECKS_PER_DUST; // 0.7142688
@@ -59,13 +67,14 @@ export function feeAnatomy(frac, price, factors) {
 }
 
 // ---- price dynamics --------------------------------------------------------------
-// Per-block multiplier applied to overall_price after a block of fullness u.
-export function priceMultiplier(fullness) {
+// Per-block multiplier applied to overall_price after a block of fullness u,
+// with u clamped to [0.01, 0.99] as in the ledger's interpolation table.
+export function priceMultiplier(fullness, a = PRICE_ADJUSTMENT_A) {
   const u = Math.min(Math.max(fullness, 0.01), 0.99);
-  return 1 + Math.log(u / (1 - u)) / PRICE_ADJUSTMENT_A;
+  return 1 + Math.log(u / (1 - u)) / a;
 }
-export function blocksToMultiply(factor, fullness) {
-  const m = priceMultiplier(fullness);
+export function blocksToMultiply(factor, fullness, a = PRICE_ADJUSTMENT_A) {
+  const m = priceMultiplier(fullness, a);
   if (m === 1 || factor <= 0) return Infinity;
   return Math.log(factor) / Math.log(m);
 }

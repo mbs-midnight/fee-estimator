@@ -16,6 +16,14 @@ const DIM_LABEL = { read: 'disk reads', compute: 'compute', block: 'block space'
 const fDate = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const STAMP = `Ledger 9 · parameters as of mainnet block ${PARAMS.height.toLocaleString('en-US')} (${fDate(PARAMS.timestamp)}) · ${PARAMS.regime.statement}`;
 const isMainnet = (p) => p.source.net === 'mainnet';
+// The fee regime a source transaction was charged under: the dominant factor
+// of its parent block's prices.
+const sourceRegime = (p) => {
+  const f = p.source.factors;
+  if (!f) return null;
+  const dom = Object.keys(f).reduce((a, b) => (f[a] >= f[b] ? a : b));
+  return REGIMES.find((r) => r.dominant === dom) ?? null;
+};
 const sourceLabel = (p) => (isMainnet(p) ? `mainnet #${p.source.height.toLocaleString('en-US')}` : `built on ${p.source.net}, priced at mainnet parameters`);
 
 const PRICE_SCENARIOS = [
@@ -263,11 +271,17 @@ export default function App() {
                 <tr><td>max(read, compute, size) &middot; <code>{anatomy.utilDim}</code></td><td className="num">{fmt(anatomy.utilDust, 4)} DUST</td><td className="num">{(anatomy.utilShare * 100).toFixed(0)}%</td></tr>
                 <tr><td>state written</td><td className="num">{fmt(anatomy.writeDust, 4)} DUST</td><td className="num">{(anatomy.writeShare * 100).toFixed(0)}%</td></tr>
                 <tr><td>storage churn</td><td className="num">{fmt(anatomy.churnDust, 4)} DUST</td><td className="num">{(anatomy.churnShare * 100).toFixed(0)}%</td></tr>
-                <tr><td><b>fee at this price</b></td><td className="num"><b>{fmt(anatomy.totalDust, 4)} DUST</b></td><td className="num">
-                  {isMainnet(anatomyPreset) && (
-                    <span className="muted">mainnet charged {fmt(Number(anatomyPreset.source.feeSpeck) / SPECKS_PER_DUST, 4)}</span>
-                  )}
-                </td></tr>
+                <tr><td><b>fee at this price</b></td><td className="num"><b>{fmt(anatomy.totalDust, 4)} DUST</b></td><td /></tr>
+                {isMainnet(anatomyPreset) && (() => {
+                  const charged = fmt(Number(anatomyPreset.source.feeSpeck) / SPECKS_PER_DUST, 4);
+                  const srcRegime = sourceRegime(anatomyPreset);
+                  const atFloor = Math.abs(anatomyPreset.source.price / FLOOR - 1) < 0.01;
+                  const text = srcRegime?.id === regimeId && mult === 1
+                    ? `mainnet charged ${charged} DUST`
+                    : `charged ${charged} DUST on mainnet under ${srcRegime ? srcRegime.label.toLowerCase() : 'its block’s'} factors`
+                      + `${atFloor ? ' at the floor' : ` at price ${fmt(anatomyPreset.source.price, 3)}`}, block ${anatomyPreset.source.height.toLocaleString('en-US')}`;
+                  return <tr><td colSpan={3} className="muted">{text}</td></tr>;
+                })()}
               </tbody>
             </table>
           </section>

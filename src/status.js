@@ -58,7 +58,7 @@ const fAgo = (iso, now) => {
 
 // The header/footer stamp. With no heartbeat (loading, or the fetch failed)
 // it falls back to the build-time snapshot without comment.
-export function stampText(heartbeat, params, regimeStatement, now = Date.now()) {
+export function stampText(heartbeat, params, regimeStatement = null, now = Date.now()) {
   const asOf = dataAsOf(heartbeat, params);
   return [
     'Ledger 9',
@@ -67,7 +67,7 @@ export function stampText(heartbeat, params, regimeStatement, now = Date.now()) 
     'refreshed daily',
     ...(heartbeat?.checkedAt ? [`last checked ${fAgo(heartbeat.checkedAt, now)}`] : []),
     regimeStatement,
-  ].join(' · ');
+  ].filter(Boolean).join(' · ');
 }
 
 // The footer's calibration line, from presets.json: the most recent preset

@@ -2,8 +2,12 @@
 # scripts/refresh/run.mjs.
 #
 #   daily  (Tue-Sun 05:17 UTC)  live parameters; commits only on a material change
-#   weekly (Mon 05:17 UTC)      the daily check + a 6,000-block rescan; presets
-#                               are republished only past the 2% churn rule
+#   weekly (Mon 05:17 UTC)      the daily check + a 6,000-block rescan; each
+#                               preset updates from its own family (>= 50 in the
+#                               window, > 2% move) or is carried forward
+#   keepalive (1st, 06:17 UTC)  touches data/keepalive.json on main so GitHub
+#                               keeps the schedule enabled; vercel.json skips the
+#                               deploy for a commit that touches only that file
 #
 # A commit to main deploys to production (Vercel). Nothing is committed unless
 # the run succeeded and the tests and build pass on the new data. Every run
@@ -17,6 +21,7 @@ on:
   schedule:
     - cron: '17 5 * * 0,2-6'
     - cron: '17 5 * * 1'
+    - cron: '17 6 1 * *'
   # TEMPORARY, remove before merging: GitHub only allows workflow_dispatch once
   # the file is on the default branch, so test runs on this branch go through a
   # push whose commit message contains [refresh-test] (or [refresh-test weekly]).
@@ -28,7 +33,7 @@ on:
       mode:
         description: daily or weekly
         type: choice
-        options: [daily, weekly]
+        options: [daily, weekly, keepalive]
         default: daily
       commit_branch:
         description: Branch to commit refreshed data to (main deploys to production)
@@ -49,7 +54,9 @@ concurrency:
 
 jobs:
   refresh:
-    if: github.event_name != 'push' || contains(github.event.head_commit.message, '[refresh-test')
+    if: >-
+      github.event.schedule != '17 6 1 * *' && inputs.mode != 'keepalive' &&
+      (github.event_name != 'push' || contains(github.event.head_commit.message, '[refresh-test'))
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
@@ -68,6 +75,15 @@ jobs:
           cache: npm
 
       - run: npm ci
+
+      - name: Previous heartbeat and preset state
+        run: |
+          mkdir -p data/scan
+          echo '{}' > /tmp/prev.json
+          if git fetch -q --depth=1 origin "$HEARTBEAT_BRANCH" 2>/dev/null; then
+            git show "origin/$HEARTBEAT_BRANCH:last_checked.json" > /tmp/prev.json 2>/dev/null || echo '{}' > /tmp/prev.json
+            git show "origin/$HEARTBEAT_BRANCH:preset_state.json" > data/scan/preset_state.prev.json 2>/dev/null || rm -f data/scan/preset_state.prev.json
+          fi
 
       - name: Refresh (${{ env.MODE }})
         id: refresh
@@ -117,13 +133,16 @@ jobs:
       - name: Push heartbeat to ${{ env.HEARTBEAT_BRANCH }}
         if: always() && steps.status.outcome == 'success'
         run: |
-          git fetch --depth=1 origin "$HEARTBEAT_BRANCH" 2>/dev/null && git show "origin/$HEARTBEAT_BRANCH:last_checked.json" > /tmp/prev.json 2>/dev/null || echo '{}' > /tmp/prev.json
           node scripts/refresh/heartbeat.mjs /tmp/prev.json /tmp/last_checked.json
+          # Preset state (missing-run counts): this run's if it made one, else the previous.
+          if [ -f data/scan/preset_state.json ]; then cp data/scan/preset_state.json /tmp/preset_state.json;
+          elif [ -f data/scan/preset_state.prev.json ]; then cp data/scan/preset_state.prev.json /tmp/preset_state.json; fi
           rm -rf /tmp/hb && mkdir /tmp/hb && cd /tmp/hb
           git init -q -b "$HEARTBEAT_BRANCH"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           cp /tmp/last_checked.json .
+          [ -f /tmp/preset_state.json ] && cp /tmp/preset_state.json .
           printf 'Heartbeat for the estimator data refresh. Written by .github/workflows/refresh.yml; read by the page.\n' > README.md
           git add -A && git commit -q -m "heartbeat $(date -u +%FT%TZ)"
           git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:$HEARTBEAT_BRANCH"
@@ -154,3 +173,19 @@ jobs:
         if: always()
         run: |
           node -e 'process.exit(require("./data/scan/refresh_status.json").ok ? 0 : 1)'
+
+  keepalive:
+    if: github.event.schedule == '17 6 1 * *' || inputs.mode == 'keepalive'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Touch data/keepalive.json on main
+        run: |
+          printf '{\n  "note": "Monthly commit so GitHub keeps scheduled workflows enabled (public repos disable them after 60 days without activity). vercel.json skips the deploy for a commit that touches only this file.",\n  "at": "%s"\n}\n' "$(date -u +%FT%TZ)" > data/keepalive.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/keepalive.json
+          git commit -m "keepalive $(date -u +%F)"
+          git push origin HEAD:main

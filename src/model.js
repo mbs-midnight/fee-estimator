@@ -81,7 +81,7 @@ export function blocksToMultiply(factor, fullness, a = PRICE_ADJUSTMENT_A) {
 
 // ---- budget -----------------------------------------------------------------------
 // rows: [{ frac, txPerDay }]
-export function budget({ rows, price, factors, bufferPct, nightUsd, peakTxPerHour, peakHours, inflightSeconds, utxosPerWallet = 1 }) {
+export function budget({ rows, price, factors, bufferPct, nightUsd, peakTxPerHour, peakHours, inflightSeconds, utxosPerWallet = 1, peaksPerDay = 1 }) {
   const priced = rows.map((r) => {
     const fee = feeDust(r.frac, price, factors);
     return { ...r, fee, dailyDust: fee * r.txPerDay };
@@ -89,6 +89,9 @@ export function budget({ rows, price, factors, bufferPct, nightUsd, peakTxPerHou
   const txPerDay = priced.reduce((a, r) => a + r.txPerDay, 0);
   const dailyBurn = priced.reduce((a, r) => a + r.dailyDust, 0);
   const avgFee = txPerDay > 0 ? dailyBurn / txPerDay : 0;
+  // The most expensive transaction the mix actually sends: a UTXO that can't hold
+  // it when full can never pay it, whatever the average.
+  const maxFee = priced.filter((r) => r.txPerDay > 0).reduce((m, r) => Math.max(m, r.fee), 0);
 
   // Infinite runway: generation must match burn. Generation is linear in NIGHT
   // held, at DUST_PER_NIGHT_PER_DAY, as long as the reservoir is below cap.
@@ -104,7 +107,15 @@ export function budget({ rows, price, factors, bufferPct, nightUsd, peakTxPerHou
   const burstHoursCovered = netDrainPerHour > 0 ? reservoirDust / netDrainPerHour : Infinity;
   const peakDrain = netDrainPerHour * peakHours;
   const nightForPeak = peakDrain > 0 ? peakDrain / DUST_CAP_PER_NIGHT : 0; // extra NIGHT so the reservoir covers the peak
-  const refillHours = peakDrain > 0 && dailyGeneration > 0 ? peakDrain / (dailyGeneration - dailyBurn) * 24 : 0;
+  // Refill after a peak comes only from the daily surplus. With generation at or
+  // below burn there is none: the reservoir never refills (refillHours = Infinity).
+  const surplusPerDay = dailyGeneration - dailyBurn;
+  const noSurplus = dailyBurn > 0 && surplusPerDay <= 0;
+  const refillHours = peakDrain <= 0 ? 0 : noSurplus ? Infinity : peakDrain / surplusPerDay * 24;
+  // Peaks repeat: the reservoir must refill in the gap before the next one.
+  const peaks = Math.max(peaksPerDay, 0);
+  const peakGapHours = peaks > 0 ? 24 / peaks - peakHours : Infinity;
+  const refillBeforeNextPeak = peakDrain <= 0 || (Number.isFinite(refillHours) && refillHours <= peakGapHours);
 
   // Concurrency. The wallet SDK tracks pending DUST per DUST UTXO, not per
   // wallet (dust-wallet CoreWallet.pendingDust; verified on stagenet 2026-09-11:
@@ -125,8 +136,9 @@ export function budget({ rows, price, factors, bufferPct, nightUsd, peakTxPerHou
   const utxoReservoirDust = nightPerUtxo * DUST_CAP_PER_NIGHT;
   const utxoTurnSeconds = peakTxPerSecond > 0 ? totalUtxos / peakTxPerSecond : Infinity;
   const utxoRegenPerTurn = nightPerUtxo * DUST_PER_NIGHT_PER_DAY / 86400 * utxoTurnSeconds;
-  // Hard limit: a UTXO whose full reservoir is below one fee can never pay.
-  const utxoTooSmall = utxoReservoirDust < avgFee;
+  // Hard limit: a UTXO whose full reservoir is below the largest fee in the mix
+  // can never pay that transaction.
+  const utxoTooSmall = utxoReservoirDust < maxFee;
   // Peak risk: over the peak, each UTXO pays its share of the peak's fees
   // (peak_hours x its turns per hour x avg fee) from its reservoir plus what it
   // regenerates during the peak. It runs dry only if that is not enough.
@@ -137,9 +149,9 @@ export function budget({ rows, price, factors, bufferPct, nightUsd, peakTxPerHou
   const utxoPeakAtRisk = utxoPeakSpend > utxoPeakAvailable;
 
   return {
-    priced, txPerDay, dailyBurn, avgFee,
+    priced, txPerDay, dailyBurn, avgFee, maxFee,
     nightEquilibrium, nightRecommended, reservoirDust, dailyGeneration,
-    surplusPerDay: dailyGeneration - dailyBurn,
+    surplusPerDay, noSurplus, peakGapHours, refillBeforeNextPeak,
     runwayDaysNoGeneration: dailyBurn > 0 ? reservoirDust / dailyBurn : Infinity,
     peakBurnPerHour, generationPerHour, netDrainPerHour, burstHoursCovered, nightForPeak, refillHours,
     concurrent, utxos, walletsNeeded, totalUtxos, nightPerWallet, nightPerUtxo,

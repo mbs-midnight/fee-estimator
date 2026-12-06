@@ -170,6 +170,7 @@ export default function App() {
     : `example price, ${new Date(EXAMPLE_NIGHT_USD.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}`;
   const [peakTxPerHour, setPeakTxPerHour] = useState(300);
   const [peakHours, setPeakHours] = useState(2);
+  const [peaksPerDay, setPeaksPerDay] = useState(1);
   const [inflightSeconds, setInflightSeconds] = useState(30);
   const [utxosPerWallet, setUtxosPerWallet] = useState(10);
   const [anatomyId, setAnatomyId] = useState('call_typical');
@@ -187,13 +188,13 @@ export default function App() {
 
   const plan = (factors, p) => budget({
     rows: rows.map((r) => ({ ...r, frac: byId[r.presetId].frac, recipients: byId[r.presetId].recipients })),
-    price: p, factors, bufferPct, nightUsd, peakTxPerHour, peakHours, inflightSeconds, utxosPerWallet,
+    price: p, factors, bufferPct, nightUsd, peakTxPerHour, peakHours, peaksPerDay, inflightSeconds, utxosPerWallet,
   });
   const result = useMemo(() => plan(FACTORS, price),
-    [rows, price, FACTORS, bufferPct, nightUsd, peakTxPerHour, peakHours, inflightSeconds, utxosPerWallet]);
+    [rows, price, FACTORS, bufferPct, nightUsd, peakTxPerHour, peakHours, peaksPerDay, inflightSeconds, utxosPerWallet]);
   // Deltas next to the headline, one per scenario axis.
-  const atCurrentResource = useMemo(() => plan(CURRENT.factors, price), [rows, price, bufferPct, nightUsd, peakTxPerHour, peakHours, inflightSeconds, utxosPerWallet]);
-  const atFloorPrice = useMemo(() => plan(FACTORS, FLOOR), [rows, FACTORS, bufferPct, nightUsd, peakTxPerHour, peakHours, inflightSeconds, utxosPerWallet]);
+  const atCurrentResource = useMemo(() => plan(CURRENT.factors, price), [rows, price, bufferPct, nightUsd, peakTxPerHour, peakHours, peaksPerDay, inflightSeconds, utxosPerWallet]);
+  const atFloorPrice = useMemo(() => plan(FACTORS, FLOOR), [rows, FACTORS, bufferPct, nightUsd, peakTxPerHour, peakHours, peaksPerDay, inflightSeconds, utxosPerWallet]);
   const resourceDelta = regime.current ? 0 : result.nightRecommended / atCurrentResource.nightRecommended - 1;
   const priceDelta = result.nightRecommended / atFloorPrice.nightRecommended - 1;
 
@@ -332,6 +333,9 @@ export default function App() {
               </Field>
               <Field label="Peak transactions per hour" help="The busiest hour you expect to sponsor."><Num value={peakTxPerHour} onChange={setPeakTxPerHour} step={50} /></Field>
               <Field label="Peak lasts (hours)"><Num value={peakHours} onChange={setPeakHours} step={0.5} /></Field>
+              <Field label="Peaks per day" help="How often the peak repeats. Used to check that the reservoir refills before the next one.">
+                <Num value={peaksPerDay} onChange={setPeaksPerDay} min={0} step={1} />
+              </Field>
               <Field label="Seconds per transaction in flight" hint="Prove + submit + confirm."
                 help="Measured on stagenet in September 2026, before proof server 9.0: unshielded transfers proved in 1–5 s, contract calls took longer, a 70 KB shielded transfer took 84 s.">
                 <Num value={inflightSeconds} onChange={setInflightSeconds} step={5} />
@@ -426,8 +430,16 @@ export default function App() {
                 s={result.burstHoursCovered < peakHours ? `shorter than the ${peakHours} h peak` : 'longer than the peak'} />
               <Stat k="Extra NIGHT so the reservoir covers it" v={result.nightForPeak > result.nightRecommended ? fInt(result.nightForPeak - result.nightRecommended) : '0'}
                 s={result.nightForPeak > 0 ? `${fInt(result.nightForPeak)} NIGHT of reservoir needed for the peak` : 'generation alone keeps up'} />
-              <Stat k="Refill after the peak" v={result.refillHours > 0 ? fHours(result.refillHours) : '—'} s="from your daily surplus" />
+              <Stat k="Refill after the peak" v={result.noSurplus ? 'never' : result.refillHours > 0 ? fHours(result.refillHours) : '—'}
+                tone={result.noSurplus || !result.refillBeforeNextPeak ? 'warn' : undefined}
+                s={result.noSurplus ? 'generation doesn’t exceed burn' : result.refillHours > 0 ? `from your daily surplus; next peak in ${fHours(Math.max(result.peakGapHours, 0))}` : 'from your daily surplus'} />
             </div>
+            {result.noSurplus && (
+              <p className="line warnline" role="status">Generation doesn&rsquo;t exceed burn, so there&rsquo;s no surplus to refill the reservoir after a peak. Add a safety buffer above 0%.</p>
+            )}
+            {!result.noSurplus && !result.refillBeforeNextPeak && (
+              <p className="line warnline" role="status">The reservoir won&rsquo;t refill before the next peak.</p>
+            )}
             {result.burstHoursCovered < peakHours && (
               <p className="line warnline" role="status">The reservoir runs out {fHours(peakHours - result.burstHoursCovered)} before the peak ends; hold the extra NIGHT above.</p>
             )}
@@ -444,14 +456,14 @@ export default function App() {
               <Stat k="Wallets" v={result.walletsNeeded.toLocaleString('en-US')} s={`${result.totalUtxos.toLocaleString('en-US')} NIGHT UTXOs in total, ${result.utxos} per wallet`} />
               <Stat k="NIGHT per UTXO" v={fInt(result.nightPerUtxo)} s={`${fInt(result.nightPerWallet)} per wallet`} />
               <Stat k="DUST per UTXO when full" v={`${fmt(result.utxoReservoirDust)} DUST`} tone={result.utxoTooSmall ? 'warn' : 'ok'}
-                s={result.utxoTooSmall ? `below the ${fmt(result.avgFee, 3)} DUST average fee: UTXO too small` : `covers the ${fmt(result.avgFee, 3)} DUST average fee`} />
+                s={result.utxoTooSmall ? `below the largest fee, ${fmt(result.maxFee, 3)} DUST: UTXO too small` : `covers the largest fee, ${fmt(result.maxFee, 3)} DUST`} />
               <Stat k="Each UTXO over the peak" v={result.utxoPeakSpend > 0 ? `${fmt(result.utxoPeakSpend, 3)} DUST` : '—'} tone={result.utxoPeakAtRisk ? 'warn' : 'ok'}
                 s={result.utxoPeakSpend > 0
                   ? `${fmt(result.utxoTurnsPerHour, 2)} tx/h for ${peakHours} h, against ${fmt(result.utxoPeakAvailable)} DUST (reservoir + ${fmt(result.utxoPeakRegen, 3)} regenerated)${result.utxoPeakAtRisk ? ': runs dry' : ''}`
                   : 'no peak load'} />
             </div>
             {result.utxoTooSmall && (
-              <p className="line warnline" role="status">Each UTXO holds less than one fee when full, so it can never pay. Use fewer, larger UTXOs.</p>
+              <p className="line warnline" role="status">Each UTXO holds less than the largest fee in your mix ({fmt(result.maxFee, 3)} DUST) when full, so it can never pay for that transaction. Use fewer, larger UTXOs.</p>
             )}
             {!result.utxoTooSmall && result.utxoPeakAtRisk && (
               <p className="line warnline" role="status">Each UTXO runs dry during the peak. Add NIGHT, or spread it over more UTXOs.</p>

@@ -115,3 +115,54 @@ test('the NIGHT headline does not depend on the NIGHT price; only the dollar fig
   }
   assert.ok(Math.abs(dear.usdRecommended / cheap.usdRecommended - 50000) < 1e-6);
 });
+
+test('UTXO too small: judged against the largest fee in the mix, not the average', () => {
+  const light = presets.presets.find((p) => p.id === 'call_light');
+  const heavy = presets.presets.find((p) => p.id === 'call_heavy_state');
+  const common = { price: 10, factors: FACTORS, bufferPct: 25, nightUsd: 0.04, peakTxPerHour: 30, peakHours: 1, inflightSeconds: 30 };
+  // Size the UTXOs so each holds about 2 DUST when full.
+  const sized = (rows) => {
+    const probe = budget({ ...common, rows, utxosPerWallet: 1 });
+    return budget({ ...common, rows, utxosPerWallet: Math.floor(probe.reservoirDust / 2) });
+  };
+  const mixed = sized([{ frac: light.frac, txPerDay: 1000 }, { frac: heavy.frac, txPerDay: 10 }]);
+  assert.ok(mixed.utxoReservoirDust >= 2 && mixed.utxoReservoirDust < 2.1);
+  assert.ok(mixed.avgFee < 1, 'the average fee alone would pass');
+  assert.ok(mixed.maxFee > 3, 'heavy-state call costs ~3.5 DUST');
+  assert.equal(mixed.utxoTooSmall, true);
+  const allLight = sized([{ frac: light.frac, txPerDay: 1000 }]);
+  assert.ok(allLight.utxoReservoirDust >= 2);
+  assert.equal(allLight.utxoTooSmall, false);
+  // A row with no transactions doesn't count.
+  const idle = sized([{ frac: light.frac, txPerDay: 1000 }, { frac: heavy.frac, txPerDay: 0 }]);
+  assert.equal(idle.maxFee, allLight.maxFee);
+  assert.equal(idle.utxoTooSmall, false);
+});
+
+test('refill must fit in the gap before the next peak', () => {
+  const call = presets.presets.find((p) => p.id === 'call_typical');
+  const base = { rows: [{ frac: call.frac, txPerDay: 1000 }], price: 10, factors: FACTORS, bufferPct: 25, nightUsd: 0.04,
+    peakTxPerHour: 3000, peakHours: 2, inflightSeconds: 30, utxosPerWallet: 10 };
+  const once = budget({ ...base, peaksPerDay: 1 });
+  assert.ok(once.refillHours > 0 && Number.isFinite(once.refillHours));
+  assert.equal(once.peakGapHours, 22);
+  assert.equal(once.refillBeforeNextPeak, once.refillHours <= 22);
+  const often = budget({ ...base, peaksPerDay: 6 }); // a 2 h peak every 4 h: 2 h to refill
+  assert.equal(often.peakGapHours, 2);
+  assert.ok(often.refillHours > 2);
+  assert.equal(often.refillBeforeNextPeak, false);
+  assert.equal(budget({ ...base }).peakGapHours, 22, 'peaks per day defaults to 1');
+});
+
+test('zero surplus: refill is never, not indefinitely', () => {
+  const call = presets.presets.find((p) => p.id === 'call_typical');
+  const b = budget({ rows: [{ frac: call.frac, txPerDay: 1000 }], price: 10, factors: FACTORS, bufferPct: 0, nightUsd: 0.04,
+    peakTxPerHour: 3000, peakHours: 2, inflightSeconds: 30, utxosPerWallet: 10 });
+  assert.ok(Math.abs(b.surplusPerDay) < 1e-9);
+  assert.equal(b.noSurplus, true);
+  assert.equal(b.refillHours, Infinity);
+  assert.equal(b.refillBeforeNextPeak, false);
+  const buffered = budget({ rows: [{ frac: call.frac, txPerDay: 1000 }], price: 10, factors: FACTORS, bufferPct: 25, nightUsd: 0.04,
+    peakTxPerHour: 3000, peakHours: 2, inflightSeconds: 30, utxosPerWallet: 10 });
+  assert.equal(buffered.noSurplus, false);
+});

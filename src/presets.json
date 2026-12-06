@@ -56,7 +56,8 @@
           "compute": 0.5714285714285714,
           "block": 0.5714285714285714,
           "write": 2.2857142857142856
-        }
+        },
+        "time": "2026-12-05T03:32:00.000Z"
       },
       "frac": {
         "read_time": 0.0018275,
@@ -65,7 +66,18 @@
         "bytes_written": 0.01,
         "bytes_churned": 0.00047544
       },
-      "note": "1 input, 2 outputs, one DUST spend, guaranteed segment. Median of 69 such transfers."
+      "note": "1 input, 2 outputs, one DUST spend, guaranteed segment. Median of 69 such transfers.",
+      "familyKey": "transfer:1in-2out:guaranteed",
+      "familyLabel": "unshielded transfer, 1 in / 2 out, guaranteed",
+      "status": {
+        "state": "measured",
+        "updatedAt": "2026-12-06T03:45:08.819Z",
+        "window": [
+          3740181,
+          3758180
+        ],
+        "familyCount": null
+      }
     },
     {
       "id": "call_light",
@@ -89,7 +101,8 @@
           "compute": 0.5714285714285714,
           "block": 0.5714285714285714,
           "write": 2.2857142857142856
-        }
+        },
+        "time": "2026-12-05T10:31:18.000Z"
       },
       "frac": {
         "read_time": 0.0024905,
@@ -98,7 +111,18 @@
         "bytes_written": 0.00678,
         "bytes_churned": 0.00032706
       },
-      "note": "The cheapest contract-call family on mainnet with at least 50 calls (entry point qed5389e153af9297a27d5794586785, 4,121 calls), which is also mainnet's busiest: 4,121 of 9,558 calls."
+      "note": "The cheapest contract-call family on mainnet with at least 50 calls (entry point qed5389e153af9297a27d5794586785, 4,121 calls), which is also mainnet's busiest: 4,121 of 9,558 calls.",
+      "familyKey": "call:877478da9182b8619368522ba87ed0815e8ecdf1567689108c037d6fa7ff8573/qed5389e153af9297a27d5794586785",
+      "familyLabel": "qed5389e153af9297a27d5794586785",
+      "status": {
+        "state": "measured",
+        "updatedAt": "2026-12-06T03:45:08.819Z",
+        "window": [
+          3740181,
+          3758180
+        ],
+        "familyCount": null
+      }
     },
     {
       "id": "call_typical",
@@ -122,7 +146,8 @@
           "compute": 0.5714285714285714,
           "block": 0.5714285714285714,
           "write": 2.2857142857142856
-        }
+        },
+        "time": "2026-12-05T23:23:06.000Z"
       },
       "frac": {
         "read_time": 0.0059075,
@@ -131,7 +156,18 @@
         "bytes_written": 0.0082,
         "bytes_churned": 0.00035432
       },
-      "note": "Median-fee contract call across 9,558 mainnet calls."
+      "note": "Median-fee contract call across 9,558 mainnet calls.",
+      "familyKey": "call:9cec0b8eb7b8bbb7e2fd5981a081670922c734faad785a942ad2eb714b8d7b02/leave",
+      "familyLabel": "leave",
+      "status": {
+        "state": "measured",
+        "updatedAt": "2026-12-06T03:45:08.819Z",
+        "window": [
+          3740181,
+          3758180
+        ],
+        "familyCount": null
+      }
     },
     {
       "id": "call_heavy_state",
@@ -155,7 +191,8 @@
           "compute": 0.5714285714285714,
           "block": 0.5714285714285714,
           "write": 2.2857142857142856
-        }
+        },
+        "time": "2026-12-05T01:18:18.000Z"
       },
       "frac": {
         "read_time": 0.0065705,
@@ -164,7 +201,18 @@
         "bytes_written": 0.14862,
         "bytes_churned": 0.00044668
       },
-      "note": "Median of the call family that writes the most state (entry point mintShadow, 72 calls). Writes, not the proof, set its fee."
+      "note": "Median of the call family that writes the most state (entry point mintShadow, 72 calls). Writes, not the proof, set its fee.",
+      "familyKey": "call:02c6c841af1e3e08eb4d0c1825c33149ba14e68b4d3b0e25eaab6f6a80a92993/mintShadow",
+      "familyLabel": "mintShadow",
+      "status": {
+        "state": "measured",
+        "updatedAt": "2026-12-06T03:45:08.819Z",
+        "window": [
+          3740181,
+          3758180
+        ],
+        "familyCount": null
+      }
     },
     {
       "id": "call_c2c",
@@ -188,7 +236,8 @@
           "compute": 0.5714285714285714,
           "block": 0.5714285714285714,
           "write": 2.2857142857142856
-        }
+        },
+        "time": "2026-12-05T19:28:36.000Z"
       },
       "frac": {
         "read_time": 0.004377500238,
@@ -197,7 +246,18 @@
         "bytes_written": 0,
         "bytes_churned": 0.0004428
       },
-      "note": "One contract calling another in the same transaction; the callee emits an event. Median of 30 on mainnet. Cheap because the calls delete more state than they write."
+      "note": "One contract calling another in the same transaction; the callee emits an event. Median of 30 on mainnet. Cheap because the calls delete more state than they write.",
+      "familyKey": "call:909b3502c907e83a7351318c391fb396f40d8b83f1ff956f0164f1f4aa50137c/submitNative+05d93f08c4faca911c32a047538bc4da08854773e405107eaf3daff3636f8f9b/signBidirectional",
+      "familyLabel": "submitNative + signBidirectional",
+      "status": {
+        "state": "measured",
+        "updatedAt": "2026-12-06T03:45:08.819Z",
+        "window": [
+          3740181,
+          3758180
+        ],
+        "familyCount": null
+      }
     },
     {
       "id": "call_event",
@@ -221,7 +281,8 @@
           "compute": 0.5730211976701397,
           "block": 0.5721960779163765,
           "write": 2.283826179530787
-        }
+        },
+        "time": "2026-12-05T22:15:06.001Z"
       },
       "frac": {
         "read_time": 0.0023375,
@@ -230,7 +291,18 @@
         "bytes_written": 0.00706,
         "bytes_churned": 0.00033244
       },
-      "note": "A single call whose transcript emits an event (a ledger-9 log op). Median of 60 on mainnet."
+      "note": "A single call whose transcript emits an event (a ledger-9 log op). Median of 60 on mainnet.",
+      "familyKey": "call:e3e3dc48ac9a8d220c729f67d9a375608dacf6152a35cff5d02eeb60be25eb1e/respondBidirectional",
+      "familyLabel": "respondBidirectional",
+      "status": {
+        "state": "measured",
+        "updatedAt": "2026-12-06T03:45:08.819Z",
+        "window": [
+          3740181,
+          3758180
+        ],
+        "familyCount": null
+      }
     },
     {
       "id": "shielded_transfer_2",
@@ -253,7 +325,8 @@
           "compute": 0.5714285714285714,
           "block": 0.5714285714285714,
           "write": 2.2857142857142856
-        }
+        },
+        "time": "2026-12-05T11:08:42.000Z"
       },
       "frac": {
         "read_time": 0.0042075,
@@ -262,7 +335,18 @@
         "bytes_written": 0.02048,
         "bytes_churned": 0.00117744
       },
-      "note": "1 shielded input, 2 outputs, in a fallible offer. Median of 153 shielded transfers on mainnet; the proofs make them ~30 KB."
+      "note": "1 shielded input, 2 outputs, in a fallible offer. Median of 153 shielded transfers on mainnet; the proofs make them ~30 KB.",
+      "familyKey": "shielded:1in-2out:fallible",
+      "familyLabel": "shielded transfer, 1 in / 2 out, fallible",
+      "status": {
+        "state": "measured",
+        "updatedAt": "2026-12-06T03:45:08.819Z",
+        "window": [
+          3740181,
+          3758180
+        ],
+        "familyCount": null
+      }
     },
     {
       "id": "deploy",
@@ -285,7 +369,8 @@
           "compute": 0.5714285714285714,
           "block": 0.5714285714285714,
           "write": 2.2857142857142856
-        }
+        },
+        "time": "2026-12-05T00:32:42.000Z"
       },
       "frac": {
         "read_time": 0.0018275,
@@ -294,7 +379,18 @@
         "bytes_written": 0.46154,
         "bytes_churned": 0.00030864
       },
-      "note": "Median of 10 mainnet deployments. Ledger 9.1.0.1 charges each deploy for its full initial state."
+      "note": "Median of 10 mainnet deployments. Ledger 9.1.0.1 charges each deploy for its full initial state.",
+      "familyKey": "deploy",
+      "familyLabel": "contract deployment",
+      "status": {
+        "state": "measured",
+        "updatedAt": "2026-12-06T03:45:08.819Z",
+        "window": [
+          3740181,
+          3758180
+        ],
+        "familyCount": null
+      }
     }
   ]
 }

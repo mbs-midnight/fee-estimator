@@ -17,6 +17,9 @@
 // The ledger-8 and pre-9.1 stagenet data that v3 was built from is kept in
 // data/archive/ and not used here.
 //
+// Bootstrap only (picks presets by rule from a full scan). The weekly refresh
+// updates presets family by family instead; after a re-bootstrap, run
+// scripts/refresh/pin_families.mjs to pin each preset to its family.
 // Usage: npm run presets
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';

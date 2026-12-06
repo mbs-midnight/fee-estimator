@@ -10,6 +10,8 @@ export const REQUIRED = {
   Block: { fields: ['height', 'hash', 'timestamp', 'protocolVersion', 'ledgerParameters', 'transactions'] },
   RegularTransaction: { fields: ['hash', 'fee', 'raw', 'transactionResult', 'contractActions'] },
   TransactionResult: { fields: ['status'] },
+  ContractAction: { fields: ['address'] },
+  ContractCall: { fields: ['address', 'entryPoint'] },
   TransactionResultStatus: { enumValues: ['SUCCESS', 'PARTIAL_SUCCESS', 'FAILURE'] },
 };
 

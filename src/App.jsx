@@ -13,6 +13,11 @@ const REGIMES = presetsData.feeRegimes;
 const LIMITS = presetsData.blockLimits;
 const byId = Object.fromEntries(PRESETS.map((p) => [p.id, p]));
 const DIM_LABEL = { read: 'disk reads', compute: 'compute', block: 'block space', write: 'state writes' };
+const fDay = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const fDayRange = (a, b) => {
+  const [da, ma] = fDay(a).split(' '), [db, mb] = fDay(b).split(' ');
+  return ma === mb ? `${da}–${db} ${mb}` : `${fDay(a)} – ${fDay(b)}`;
+};
 const fDate = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const STAMP = `Ledger 9 · parameters as of mainnet block ${PARAMS.height.toLocaleString('en-US')} (${fDate(PARAMS.timestamp)}) · ${PARAMS.regime.statement}`;
 const isMainnet = (p) => p.source.net === 'mainnet';
@@ -203,23 +208,27 @@ export default function App() {
               The 2&times; to 10&times; scenarios scale the price only. Under load concentrated in one dimension, that dimension&rsquo;s
               factor would also rise, so heavy-write workloads are understated.
             </p>
-            <h3>Fee regime</h3>
-            <div className="pills" role="group">
+            <h3>Which resource is the network short on?</h3>
+            <div className="pills scenario" role="group" aria-label="Which resource is the network short on?">
               {REGIMES.map((r) => (
                 <button key={r.id} className="pill" aria-pressed={regimeId === r.id} onClick={() => setRegimeId(r.id)}>
-                  {r.label} {r.current ? `(since ${fDate(r.from)})` : `(${fDate(r.from)} – ${fDate(r.to)})`}
+                  {r.current ? (
+                    <>Current: {DIM_LABEL[r.dominant]} <span className="tag">live</span> <span className="pill-note">since {fDay(r.from)}</span></>
+                  ) : (
+                    <>What if {DIM_LABEL[r.dominant]} {r.dominant === 'write' ? 'are' : 'is'} the bottleneck? <span className="pill-note">as on mainnet {fDayRange(r.from, r.to)}</span></>
+                  )}
                 </button>
               ))}
             </div>
             <p className="muted" style={{ marginTop: 8 }}>
-              The four per-dimension factors follow whichever dimension the network is filling: that one is priced at
-              {' '}{fmt(1 / PARAMS.costDimensionMinRatio, 0)}&times; the others ({FACTORS.read.toFixed(3)} / {FACTORS.compute.toFixed(3)} / {FACTORS.block.toFixed(3)} / {FACTORS.write.toFixed(3)}{' '}
-              for reads / compute / block space / writes).
+              Each fee weights four resources. Whichever one the network is filling is priced at {fmt(1 / PARAMS.costDimensionMinRatio, 0)}&times; the
+              others, so your fees move with everyone else&rsquo;s traffic, not just yours. Mainnet has switched once already. Read- or
+              compute-heavy traffic could switch it again; those cases aren&rsquo;t modeled.
             </p>
             <p className="muted">
               The price is for one <em>full block</em>, not a minimum per transaction. A transaction pays for the fraction of a
-              block it consumes. Right now {DIM_LABEL[regime.dominant]} cost {fmt(1 / PARAMS.costDimensionMinRatio, 0)}&times; the other
-              dimensions, so a full block of {DIM_LABEL[regime.dominant]} costs about {fmt(price * FACTORS[regime.dominant], 1)} DUST.
+              block it consumes. {regime.current ? 'Right now' : 'In this scenario'} {DIM_LABEL[regime.dominant]} cost{regime.dominant === 'write' ? '' : 's'} {fmt(1 / PARAMS.costDimensionMinRatio, 0)}&times; the other
+              resources, so a full block of {DIM_LABEL[regime.dominant]} costs about {fmt(price * FACTORS[regime.dominant], 1)} DUST.
               {byId.deploy && <> A contract deployment that writes {(byId.deploy.frac.bytes_written * 100).toFixed(0)}% of the block&rsquo;s write
               budget costs {fmt(feeDust(byId.deploy.frac, price, FACTORS), 2)} DUST.</>}
             </p>
@@ -360,7 +369,7 @@ export default function App() {
         <p>
           The per-dimension factors are not fixed. They sit at the <code>cost_dimension_min_ratio</code> clamp: whichever dimension the
           network is filling is priced at {fmt(1 / PARAMS.costDimensionMinRatio, 0)}&times; the others. From 8 to 22 November that was block space; since
-          22 November it has been state writes. Use the regime toggle above to see both.
+          22 November it has been state writes. The &ldquo;Which resource is the network short on?&rdquo; choice above prices both.
         </p>
         <p>
           <b>Holding NIGHT for DUST.</b> NIGHT generates DUST only once it is registered. cNIGHT on Cardano registers on Cardano. NIGHT
@@ -424,7 +433,16 @@ export default function App() {
             {LIMITS.block_usage.toLocaleString('en-US')} B, {LIMITS.bytes_written.toLocaleString('en-US')} B, {LIMITS.bytes_churned.toLocaleString('en-US')} B),
             from <code>FeePrices::overall_cost</code> in the ledger-9 source. Since ledger 9.1.0.1 each segment&rsquo;s writes are netted
             against its own deletions before the costs are summed, so a transcript in the fallible segment no longer costs more than the same
-            transcript in the guaranteed one. Factors in this regime: {FACTORS.read.toFixed(4)} / {FACTORS.compute.toFixed(4)} / {FACTORS.block.toFixed(4)} / {FACTORS.write.toFixed(4)}.
+            transcript in the guaranteed one.
+          </p>
+          <p className="small">
+            Factors (reads / compute / block space / state writes), clamped at <code>cost_dimension_min_ratio</code> = {PARAMS.costDimensionMinRatio} and
+            normalized to average 1:{' '}
+            {REGIMES.map((r, k) => (
+              <span key={r.id}>{k > 0 && '; '}{r.current ? `state writes short, since ${fDay(r.from)}` : `block space short, ${fDayRange(r.from, r.to)}`}{' '}
+                {r.factors.read.toFixed(4)} / {r.factors.compute.toFixed(4)} / {r.factors.block.toFixed(4)} / {r.factors.write.toFixed(4)}</span>
+            ))}. Live at block {PARAMS.height.toLocaleString('en-US')}:{' '}
+            {PARAMS.liveFactors.read.toFixed(4)} / {PARAMS.liveFactors.compute.toFixed(4)} / {PARAMS.liveFactors.block.toFixed(4)} / {PARAMS.liveFactors.write.toFixed(4)}.
             The compute cost already includes the ledger&rsquo;s validation, guaranteed and fallible factors
             ({PARAMS.costModelFactors.validation_factor} / {PARAMS.costModelFactors.guaranteed_factor} / {PARAMS.costModelFactors.fallible_factor}).
           </p>

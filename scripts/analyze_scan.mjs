@@ -6,7 +6,7 @@
 // Failed transactions are dropped the way the indexer counts them: SUCCESS and
 // PARTIAL_SUCCESS stay, FAILURE goes.
 //
-// Usage: npm run analyze
+// Usage: npm run analyze [-- l9_<from>_<to>.jsonl ...]
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -15,14 +15,17 @@ import { classify } from './lib/txshape.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const dir = join(here, '..', 'data', 'scan');
 const byHash = new Map();
-for (const f of readdirSync(dir).filter((f) => /^l9_\d+_\d+\.jsonl$/.test(f))) {
+// Optional arguments: the chunk files to use (default: every l9_*.jsonl in data/scan/).
+const only = process.argv.slice(2);
+for (const f of readdirSync(dir).filter((f) => /^l9_\d+_\d+\.jsonl$/.test(f) && (!only.length || only.includes(f)))) {
   for (const l of readFileSync(join(dir, f), 'utf8').split('\n')) if (l) { const r = JSON.parse(l); if (r.shape) r.class = classify(r.shape, r.kind); byHash.set(r.hash, r); }
 }
 const all = [...byHash.values()].sort((a, b) => a.height - b.height);
 // The committed file is slimmed (per-transcript detail stays in data/scan/,
 // which is git-ignored). family: the call's entry points, (F) = fallible transcript.
 const slim = (r) => r.error ? { height: r.height, hash: r.hash, kind: r.kind, bytes: r.bytes, result: r.result, fee: r.fee, error: r.error } : ({
-  height: r.height, hash: r.hash, kind: r.kind, class: r.class,
+  height: r.height, time: r.time, hash: r.hash, kind: r.kind, class: r.class,
+  familyKey: r.familyKey, familyLabel: r.familyLabel,
   family: r.shape.calls.map((c) => c.entry + (c.f ? '(F)' : '')).join('+') || undefined,
   bytes: r.bytes, result: r.result, fee: r.fee, exactFee: r.exactFee, modelFee: r.modelFee,
   abs: r.abs, price: r.price, factors: r.factors,
@@ -83,6 +86,9 @@ const blockOverRead = summary(ok.map((r) => r.factors.block / r.factors.read));
 const report = {
   range: { from: Math.min(...heights), to: Math.max(...heights) },
   rows: all.length, decodeErrors: errors.length, status, failedDropped: failed.length, kept: ok.length,
+  // The gate's minimum counts real usage: DUST-spend-only transactions excluded.
+  keptExcludingDustOnly: ok.filter((r) => r.class !== 'dust_spend_only').length,
+  byFamily: count(ok.filter((r) => r.familyKey), (r) => r.familyKey),
   byIndexerKind: count(ok, (r) => r.kind),
   byClass: count(ok, (r) => r.class),
   fees: { modelVsExact, modelVsExactAbsSpeck: absSpeck, exactVsCharged, exactEqualsCharged: `${exactEqCharged}/${exactOk.length}`,

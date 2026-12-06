@@ -1,0 +1,132 @@
+{
+  "generatedAt": "2026-12-06T03:44:32.614Z",
+  "network": "mainnet",
+  "ledger": "ledger 9 (9.1.0.x)",
+  "decoder": "@midnightntwrk/ledger-v9 1.0.2",
+  "height": 3760681,
+  "timestamp": "2026-12-06T03:44:12.001Z",
+  "protocolVersion": 2001100,
+  "overallPrice": 10,
+  "tipPrice": 10,
+  "priceAboveFloor": false,
+  "minBlockPrice": 10,
+  "priceAdjustmentA": 100,
+  "costDimensionMinRatio": 0.25,
+  "costModelFactors": {
+    "validation_factor": 0.25,
+    "guaranteed_factor": 1,
+    "fallible_factor": 1
+  },
+  "blockLimits": {
+    "read_time": 2000000000000,
+    "compute_time": 2000000000000,
+    "block_usage": 1000000,
+    "bytes_written": 50000,
+    "bytes_churned": 50000000
+  },
+  "liveFactors": {
+    "read": 0.5714285714285714,
+    "compute": 0.5714285714285714,
+    "block": 0.5714285714285714,
+    "write": 2.2857142857142856
+  },
+  "tipFactors": {
+    "read": 0.5714285714285714,
+    "compute": 0.5714285714285714,
+    "block": 0.5714285714285714,
+    "write": 2.2857142857142856
+  },
+  "samples": {
+    "count": 24,
+    "fromHeight": 3746881,
+    "toHeight": 3760681
+  },
+  "scenarios": [
+    {
+      "id": "write",
+      "dominant": "write",
+      "current": true,
+      "settled": true,
+      "factors": {
+        "read": 0.5714285714285714,
+        "compute": 0.5714285714285714,
+        "block": 0.5714285714285714,
+        "write": 2.2857142857142856
+      },
+      "since": "2026-11-22T05:05:48.000Z"
+    },
+    {
+      "id": "read",
+      "dominant": "read",
+      "current": false,
+      "settled": true,
+      "factors": {
+        "read": 2.2857142857142856,
+        "compute": 0.5714285714285714,
+        "block": 0.5714285714285714,
+        "write": 0.5714285714285714
+      },
+      "periods": []
+    },
+    {
+      "id": "compute",
+      "dominant": "compute",
+      "current": false,
+      "settled": true,
+      "factors": {
+        "read": 0.5714285714285714,
+        "compute": 2.2857142857142856,
+        "block": 0.5714285714285714,
+        "write": 0.5714285714285714
+      },
+      "periods": []
+    },
+    {
+      "id": "block",
+      "dominant": "block",
+      "current": false,
+      "settled": true,
+      "factors": {
+        "read": 0.5714285714285714,
+        "compute": 0.5714285714285714,
+        "block": 2.2857142857142856,
+        "write": 0.5714285714285714
+      },
+      "periods": [
+        {
+          "from": "2026-11-08T11:11:00.000Z",
+          "to": "2026-11-22T05:05:48.000Z"
+        }
+      ]
+    }
+  ],
+  "regimes": [
+    {
+      "dominant": "write",
+      "settled": false,
+      "fromHeight": 3346139,
+      "from": "2026-11-06T20:51:24.000Z",
+      "toHeight": 3368539,
+      "to": "2026-11-08T11:11:00.000Z",
+      "samples": 56
+    },
+    {
+      "dominant": "block",
+      "settled": true,
+      "fromHeight": 3368539,
+      "from": "2026-11-08T11:11:00.000Z",
+      "toHeight": 3561339,
+      "to": "2026-11-22T05:05:48.000Z",
+      "samples": 482
+    },
+    {
+      "dominant": "write",
+      "settled": true,
+      "fromHeight": 3561339,
+      "from": "2026-11-22T05:05:48.000Z",
+      "toHeight": null,
+      "to": null,
+      "samples": 493
+    }
+  ]
+}

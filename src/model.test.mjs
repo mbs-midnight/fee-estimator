@@ -7,6 +7,8 @@ import {
 } from './model.js';
 
 const presets = JSON.parse(readFileSync(new URL('./presets.json', import.meta.url), 'utf8'));
+const params = JSON.parse(readFileSync(new URL('./params.json', import.meta.url), 'utf8'));
+const FACTORS = params.scenarios.find((s) => s.current).factors;
 
 test('DUST constants match the ledger', () => {
   assert.equal(DUST_CAP_PER_NIGHT, 5);
@@ -29,21 +31,21 @@ test('fee model reproduces every preset’s mainnet-charged fee within 2.5%', ()
   }
 });
 
-test('presets carry the ledger-9 parameters and both factor regimes', () => {
-  const { params, feeFactors, feeRegimes } = presets;
+test('params: ledger-9 floor and min ratio; a clamp scenario for every resource', () => {
   assert.equal(params.minBlockPrice, 10);
   assert.equal(params.costDimensionMinRatio, 0.25);
-  assert.deepEqual(feeRegimes.map((r) => r.id).sort(), ['block', 'write']);
-  assert.deepEqual(feeFactors, feeRegimes.find((r) => r.current).factors);
-  // At the clamp: every non-dominant factor is min_ratio x the dominant one,
-  // normalized to average 1 (4/7 and 16/7).
-  for (const r of feeRegimes) {
-    const f = Object.values(r.factors);
+  assert.deepEqual(params.scenarios.map((s) => s.dominant).sort(), ['block', 'compute', 'read', 'write']);
+  assert.equal(params.scenarios.filter((s) => s.current).length, 1);
+  assert.equal(params.scenarios[0].dominant, params.regimes.at(-1).dominant);
+  for (const sc of params.scenarios.filter((s) => s.settled)) {
+    const f = Object.values(sc.factors);
     const max = Math.max(...f);
-    assert.ok(Math.abs(f.reduce((a, b) => a + b, 0) / 4 - 1) < 1e-12, `${r.id}: factors do not average 1`);
-    for (const x of f) if (x !== max) assert.ok(Math.abs(x / max - params.costDimensionMinRatio) < 1e-12, `${r.id}: not at clamp`);
-    assert.equal(r.factors[r.dominant], max);
+    assert.ok(Math.abs(f.reduce((a, b) => a + b, 0) / 4 - 1) < 1e-12, `${sc.id}: factors do not average 1`);
+    for (const x of f) if (x !== max) assert.ok(Math.abs(x / max - params.costDimensionMinRatio) < 1e-12, `${sc.id}: not at clamp`);
+    assert.equal(sc.factors[sc.dominant], max);
   }
+  // Mainnet has been block-space-short once: that what-if carries its dates.
+  assert.ok(params.scenarios.find((s) => s.dominant === 'block').periods.length >= 1);
 });
 
 test('price controller is neutral at 50% and bounded at the clamps', () => {
@@ -56,7 +58,7 @@ test('price controller is neutral at 50% and bounded at the clamps', () => {
 test('budget: 1,000 light calls a day at the ledger-9 floor', () => {
   const call = presets.presets.find((p) => p.id === 'call_light');
   const b = budget({
-    rows: [{ frac: call.frac, txPerDay: 1000 }], price: 10, factors: presets.feeFactors,
+    rows: [{ frac: call.frac, txPerDay: 1000 }], price: 10, factors: FACTORS,
     bufferPct: 0, nightUsd: 0.02, peakTxPerHour: 100, peakHours: 1, inflightSeconds: 30,
   });
   // call_light is a mainnet call charged 0.202927 DUST at price 10 (write-dominant clamp).
@@ -68,7 +70,7 @@ test('budget: 1,000 light calls a day at the ledger-9 floor', () => {
 
 test('concurrency: wallets = ceil(in-flight / UTXOs per wallet)', () => {
   const call = presets.presets.find((p) => p.id === 'call_light');
-  const base = { rows: [{ frac: call.frac, txPerDay: 10000 }], price: 10, factors: presets.feeFactors,
+  const base = { rows: [{ frac: call.frac, txPerDay: 10000 }], price: 10, factors: FACTORS,
     bufferPct: 0, nightUsd: 0.02, peakTxPerHour: 3600, peakHours: 1, inflightSeconds: 30 };
   const one = budget({ ...base, utxosPerWallet: 1 });
   const ten = budget({ ...base, utxosPerWallet: 10 });
@@ -81,7 +83,7 @@ test('concurrency: wallets = ceil(in-flight / UTXOs per wallet)', () => {
 
 test('UTXO warnings: peak coverage vs one-fee hard limit', () => {
   const call = presets.presets.find((p) => p.id === 'call_typical');
-  const base = { rows: [{ frac: call.frac, txPerDay: 1000 }], price: 10, factors: presets.feeFactors,
+  const base = { rows: [{ frac: call.frac, txPerDay: 1000 }], price: 10, factors: FACTORS,
     bufferPct: 25, nightUsd: 0.02, peakTxPerHour: 300, peakHours: 2, inflightSeconds: 30, utxosPerWallet: 10 };
   // Default page state: each UTXO regenerates less than a fee between turns, but
   // its full reservoir easily covers its share of a 2 h peak. No warning.

@@ -19,7 +19,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, appendFileSync, sta
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { gql, decodeParams, blockLimits, hexToBytes, ledger, stats, statsLine } from './lib/chain.mjs';
-import { parseTx, transcriptNetting, classify } from './lib/txshape.mjs';
+import { parseTx, transcriptNetting, classify, familyKey } from './lib/txshape.mjs';
 import { feeDust, SPECKS_PER_DUST } from '../src/model.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -60,7 +60,9 @@ const paramsFor = (hex) => {
 function costTx(t, block, parent) {
   const bytes = t.raw.length / 2;
   const kind = (t.contractActions ?? []).map((a) => a.__typename).join(',') || 'transfer';
-  const base = { net: 'mainnet', height: block.height, hash: t.hash, kind, bytes, result: t.transactionResult?.status ?? null, fee: t.fee };
+  const ts = block.timestamp;
+  const actions = (t.contractActions ?? []).map((a) => ({ __typename: a.__typename, address: a.address, entryPoint: a.entryPoint }));
+  const base = { net: 'mainnet', height: block.height, time: ts == null ? null : new Date(ts < 1e12 ? ts * 1000 : ts).toISOString(), hash: t.hash, kind, bytes, result: t.transactionResult?.status ?? null, fee: t.fee, actions };
   try {
     const { params, lim, price, factors } = paramsFor(parent.ledgerParameters);
     const tx = ledger.Transaction.deserialize('signature', 'proof', 'binding', hexToBytes(t.raw));
@@ -72,7 +74,9 @@ function costTx(t, block, parent) {
     const modelFee = Math.round(feeDust(frac, price, factors) * SPECKS_PER_DUST).toString();
     const shape = parseTx(tx.toString(false));
     const netting = transcriptNetting(shape);
+    const fam = familyKey(shape, actions);
     return {
+      familyKey: fam.key, familyLabel: fam.label,
       ...base, exactFee, modelFee, abs,
       pct: Object.fromEntries(DIMS.map((k) => [k, 100 * frac[k]])),
       price, factors,
@@ -85,7 +89,7 @@ function costTx(t, block, parent) {
   }
 }
 
-const TXQ = `transactions { __typename ... on RegularTransaction { hash fee raw transactionResult { status } contractActions { __typename } } }`;
+const TXQ = `transactions { __typename ... on RegularTransaction { hash fee raw transactionResult { status } contractActions { __typename address ... on ContractCall { entryPoint } } } }`;
 const B = 8;
 const reqAtStart = ckpt.requests;
 let prev = null;

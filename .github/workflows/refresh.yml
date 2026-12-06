@@ -1,0 +1,188 @@
+# Keeps the estimator's mainnet data current. See README "Data source" and
+# scripts/refresh/run.mjs.
+#
+#   daily  (Tue-Sun 05:17 UTC)  live parameters; commits only on a material change
+#   weekly (Mon 05:17 UTC)      the daily check + a 6,000-block rescan; each
+#                               preset updates from its own family (>= 50 in the
+#                               window, > 2% move) or is carried forward
+#   keepalive (1st, 06:17 UTC)  touches data/keepalive.json on main so GitHub
+#                               keeps the schedule enabled; vercel.json skips the
+#                               deploy for a commit that touches only that file
+#
+# A commit to main deploys to production (Vercel). Nothing is committed unless
+# the run succeeded and the tests and build pass on the new data. Every run
+# pushes a heartbeat to the `heartbeat` branch, which the page reads for its
+# freshness banner, and opens or updates one issue per failure class.
+#
+# Secrets: INDEXER_URL, INDEXER_AUTH_VALUE. Variable: INDEXER_AUTH_HEADER.
+name: refresh
+
+on:
+  schedule:
+    - cron: '17 5 * * 0,2-6'
+    - cron: '17 5 * * 1'
+    - cron: '17 6 1 * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: daily or weekly
+        type: choice
+        options: [daily, weekly, keepalive]
+        default: daily
+      dry_run:
+        description: Dry run (heartbeat-test only, no commit, no issues; results in the run summary)
+        type: boolean
+        default: true
+      commit_branch:
+        description: Branch to commit refreshed data to when not a dry run (main deploys to production)
+        type: string
+        default: main
+
+permissions:
+  contents: write
+  issues: write
+
+concurrency:
+  group: refresh
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    if: github.event.schedule != '17 6 1 * *' && inputs.mode != 'keepalive'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      MODE: ${{ inputs.mode || (github.event.schedule == '17 5 * * 1' && 'weekly') || 'daily' }}
+      # Scheduled runs are never dry runs and always write the real heartbeat.
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
+      COMMIT_BRANCH: ${{ inputs.commit_branch || 'main' }}
+      HEARTBEAT_BRANCH: ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) && 'heartbeat-test' || 'heartbeat' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.COMMIT_BRANCH }}
+          fetch-depth: 1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Previous heartbeat and preset state
+        run: |
+          mkdir -p data/scan
+          echo '{}' > /tmp/prev.json
+          if git fetch -q --depth=1 origin "$HEARTBEAT_BRANCH" 2>/dev/null; then
+            git show "origin/$HEARTBEAT_BRANCH:last_checked.json" > /tmp/prev.json 2>/dev/null || echo '{}' > /tmp/prev.json
+            git show "origin/$HEARTBEAT_BRANCH:preset_state.json" > data/scan/preset_state.prev.json 2>/dev/null || rm -f data/scan/preset_state.prev.json
+          fi
+
+      - name: Refresh (${{ env.MODE }})
+        id: refresh
+        continue-on-error: true
+        env:
+          INDEXER_URL: ${{ secrets.INDEXER_URL }}
+          INDEXER_AUTH_HEADER: ${{ vars.INDEXER_AUTH_HEADER }}
+          INDEXER_AUTH_VALUE: ${{ secrets.INDEXER_AUTH_VALUE }}
+        run: node scripts/refresh/run.mjs "$MODE"
+
+      - name: Read status
+        id: status
+        if: always()
+        run: |
+          node -e '
+            const s = require("./data/scan/refresh_status.json");
+            const out = require("fs").createWriteStream(process.env.GITHUB_OUTPUT, { flags: "a" });
+            out.write(`ok=${s.ok}\nchanged=${s.changed}\n`);'
+
+      - name: Tests and build on the new data
+        id: tests
+        if: steps.status.outputs.ok == 'true' && steps.status.outputs.changed == 'true'
+        continue-on-error: true
+        run: npm test && npm run build
+
+      - name: Tests failed -> gate_failed, nothing committed
+        if: steps.tests.outcome == 'failure'
+        run: |
+          node -e '
+            const fs = require("fs"); const p = "data/scan/refresh_status.json";
+            const s = JSON.parse(fs.readFileSync(p, "utf8"));
+            Object.assign(s, { ok: false, failureClass: "gate_failed", detail: "npm test or npm run build failed on the refreshed data; see the run log" });
+            fs.writeFileSync(p, JSON.stringify(s, null, 2));'
+
+      - name: Commit refreshed data to ${{ env.COMMIT_BRANCH }}
+        id: commit
+        if: env.DRY_RUN != 'true' && steps.status.outputs.ok == 'true' && steps.status.outputs.changed == 'true' && steps.tests.outcome == 'success'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/mainnet_params.json data/regimes.json src/params.json src/presets.json data/mainnet_l9_cited.jsonl data/mainnet_l9_summary.json
+          if git diff --cached --quiet; then echo "nothing to commit"; exit 0; fi
+          REASONS=$(node -e 'console.log(require("./data/scan/refresh_status.json").reasons.join("; ").slice(0, 400))')
+          git commit -m "Refresh mainnet data ($MODE): $REASONS"
+          git push origin "HEAD:$COMMIT_BRANCH"
+
+      - name: Push heartbeat to ${{ env.HEARTBEAT_BRANCH }}
+        if: always() && steps.status.outcome == 'success'
+        run: |
+          node scripts/refresh/heartbeat.mjs /tmp/prev.json /tmp/last_checked.json
+          # Preset state (missing-run counts): this run's if it made one, else the previous.
+          if [ -f data/scan/preset_state.json ]; then cp data/scan/preset_state.json /tmp/preset_state.json;
+          elif [ -f data/scan/preset_state.prev.json ]; then cp data/scan/preset_state.prev.json /tmp/preset_state.json; fi
+          rm -rf /tmp/hb && mkdir /tmp/hb && cd /tmp/hb
+          git init -q -b "$HEARTBEAT_BRANCH"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cp /tmp/last_checked.json .
+          [ -f /tmp/preset_state.json ] && cp /tmp/preset_state.json .
+          printf 'Heartbeat for the estimator data refresh. Written by .github/workflows/refresh.yml; read by the page.\n' > README.md
+          git add -A && git commit -q -m "heartbeat $(date -u +%FT%TZ)"
+          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:$HEARTBEAT_BRANCH"
+
+      - name: Issues
+        if: always() && steps.status.outcome == 'success' && env.DRY_RUN != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/refresh/issues.mjs
+
+      - name: Summary
+        if: always() && steps.status.outcome == 'success'
+        env:
+          TESTS_OUTCOME: ${{ steps.tests.outcome }}
+          COMMIT_OUTCOME: ${{ steps.commit.outcome }}
+        run: node scripts/refresh/summary.mjs >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the scan (30 days)
+        if: always() && env.MODE == 'weekly'
+        uses: actions/upload-artifact@v4
+        with:
+          name: scan-${{ github.run_id }}
+          path: data/scan/
+          retention-days: 30
+          if-no-files-found: ignore
+
+      - name: Fail the run if the refresh failed
+        if: always()
+        run: |
+          node -e 'process.exit(require("./data/scan/refresh_status.json").ok ? 0 : 1)'
+
+  keepalive:
+    if: github.event.schedule == '17 6 1 * *' || inputs.mode == 'keepalive'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Touch data/keepalive.json on main
+        env:
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'true' || 'false' }}
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then echo "dry run: would commit data/keepalive.json to main" >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          printf '{\n  "note": "Monthly commit so GitHub keeps scheduled workflows enabled (public repos disable them after 60 days without activity). vercel.json skips the deploy for a commit that touches only this file.",\n  "at": "%s"\n}\n' "$(date -u +%FT%TZ)" > data/keepalive.json
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data/keepalive.json
+          git commit -m "keepalive $(date -u +%F)"
+          git push origin HEAD:main

@@ -1,38 +1,57 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import presetsData from './presets.json';
+import PARAMS from './params.json';
+import { HEARTBEAT_URL, banner as bannerFor, dataAsOf } from './status.js';
 import {
   budget, feeDust, feeAnatomy, priceMultiplier, blocksToMultiply,
   DUST_CAP_PER_NIGHT, DUST_PER_NIGHT_PER_DAY, TIME_TO_CAP_S, SPECKS_PER_DUST, BLOCK_TIME_S,
 } from './model.js';
 
 const PRESETS = presetsData.presets;
-const PARAMS = presetsData.params;
 const FLOOR = PARAMS.minBlockPrice;
 const A = PARAMS.priceAdjustmentA;
-const REGIMES = presetsData.feeRegimes;
-const LIMITS = presetsData.blockLimits;
+const SCENARIOS = PARAMS.scenarios; // [current, ...what-ifs], built by scripts/refresh/build_params.mjs
+const CURRENT = SCENARIOS.find((s) => s.current);
+const LIMITS = PARAMS.blockLimits;
+const RATIO = 1 / PARAMS.costDimensionMinRatio;
 const byId = Object.fromEntries(PRESETS.map((p) => [p.id, p]));
 const DIM_LABEL = { read: 'disk reads', compute: 'compute', block: 'block space', write: 'state writes' };
+const PLURAL = { read: true, write: true };
+// Switches between settled regimes since the upgrade.
+const SWITCHES = Math.max(0, PARAMS.regimes.filter((r) => r.settled).length - 1);
+const timesWord = (n) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`);
 const fDay = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 const fDayRange = (a, b) => {
   const [da, ma] = fDay(a).split(' '), [db, mb] = fDay(b).split(' ');
   return ma === mb ? `${da}–${db} ${mb}` : `${fDay(a)} – ${fDay(b)}`;
 };
 const fDate = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
-const STAMP = `Ledger 9 · parameters as of mainnet block ${PARAMS.height.toLocaleString('en-US')} (${fDate(PARAMS.timestamp)}) · ${PARAMS.regime.statement}`;
-const isMainnet = (p) => p.source.net === 'mainnet';
-// The fee regime a source transaction was charged under: the dominant factor
-// of its parent block's prices.
-const sourceRegime = (p) => {
-  const f = p.source.factors;
-  if (!f) return null;
-  const dom = Object.keys(f).reduce((a, b) => (f[a] >= f[b] ? a : b));
-  return REGIMES.find((r) => r.dominant === dom) ?? null;
+const fAgo = (iso) => {
+  const h = (Date.now() - Date.parse(iso)) / 3600000;
+  return h < 1 ? 'under an hour ago' : h < 48 ? `${Math.round(h)} h ago` : `${Math.round(h / 24)} days ago`;
 };
-const sourceLabel = (p) => (isMainnet(p) ? `mainnet #${p.source.height.toLocaleString('en-US')}` : `built on ${p.source.net}, priced at mainnet parameters`);
+const REGIME_STATEMENT = `price ${PARAMS.priceAboveFloor ? `${PARAMS.overallPrice.toFixed(3)} (day median), above` : 'at'} min_block_price; `
+  + (CURRENT.settled ? `factors at the cost_dimension_min_ratio clamp, ${DIM_LABEL[CURRENT.dominant]} dominant` : `factors unsettled, ${DIM_LABEL[CURRENT.dominant]} highest`);
+const isMainnet = (p) => p.source.net === 'mainnet';
+// The resource a source transaction was charged under: the dominant factor of
+// its parent block's prices.
+const sourceDominant = (p) => {
+  const f = p.source.factors;
+  return f ? Object.keys(f).reduce((a, b) => (f[a] >= f[b] ? a : b)) : null;
+};
+const isCarried = (p) => p.status?.state === 'carried';
+// Every preset's fee is computed at today's parameters; only its shape (the
+// five cost fractions) comes from the source transaction.
+const shapeDate = (p) => (p.source.time ? fDay(p.source.time) : `block ${p.source.height.toLocaleString('en-US')}`);
+const sourceLabel = (p) => (isMainnet(p)
+  ? `shape measured ${shapeDate(p)} (mainnet #${p.source.height.toLocaleString('en-US')}), priced today${isCarried(p) ? '; carried forward' : ''}`
+  : `built on ${p.source.net}, priced at mainnet parameters`);
+const carriedTitle = (p) => `Fewer than ${p.refresh?.minCount ?? 50} transactions of this family in the latest weekly window, so its shape is kept from ${shapeDate(p)}. The fee is still computed at today's parameters.`;
 
 const PRICE_SCENARIOS = [
-  { id: 'floor', label: 'Floor (10)', mult: 1, desc: 'The ledger-9 minimum block price, min_block_price. Mainnet has sat at or within 1% of it since the upgrade on 6 Nov 2026, and the price rests here whenever blocks stay under 50% full.' },
+  ...(PARAMS.priceAboveFloor ? [{ id: 'live', label: `Live (${PARAMS.overallPrice.toFixed(2)})`, mult: PARAMS.overallPrice / PARAMS.minBlockPrice,
+    desc: `Mainnet's median overall_price over the last day, above the ${PARAMS.minBlockPrice} floor.` }] : []),
+  { id: 'floor', label: `Floor (${PARAMS.minBlockPrice})`, mult: 1, desc: `The ledger-9 minimum block price, min_block_price. ${PARAMS.priceAboveFloor ? `Mainnet is above it today (median ${PARAMS.overallPrice.toFixed(2)})` : 'Mainnet\'s median price over the last day was at it'}, and the price rests here whenever blocks stay under 50% full.` },
   { id: 'x2', label: '2×', mult: 2, desc: 'Sustained blocks above half full push the price up geometrically. 2× takes about 6 minutes at 75% fullness.' },
   { id: 'x5', label: '5×', mult: 5, desc: 'About 15 minutes at 75% fullness, or 35 minutes at 60%.' },
   { id: 'x10', label: '10×', mult: 10, desc: 'About 21 minutes at 75% fullness. The price has no ceiling; it falls back at the same rate once blocks drop under 50%.' },
@@ -87,7 +106,18 @@ export default function App() {
     { key: 1, presetId: 'call_typical', txPerDay: 1000 },
     { key: 2, presetId: 'transfer_guaranteed', txPerDay: 200 },
   ]);
-  const [scenario, setScenario] = useState('floor');
+  const [scenario, setScenario] = useState(PARAMS.priceAboveFloor ? 'live' : 'floor');
+  const [heartbeat, setHeartbeat] = useState(undefined); // undefined: loading; null: unavailable
+  useEffect(() => {
+    let live = true;
+    fetch(HEARTBEAT_URL, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((h) => { if (live) setHeartbeat(h); });
+    return () => { live = false; };
+  }, []);
+  const asOf = dataAsOf(heartbeat, PARAMS);
+  const notice = bannerFor(heartbeat, PARAMS);
+  const stamp = <>Ledger 9 &middot; data as of {fDate(asOf.time)} &middot; block {asOf.height.toLocaleString('en-US')} &middot; refreshed daily
+    {heartbeat === undefined ? ' · checking…' : heartbeat === null ? ' · freshness check unavailable' : ` · last checked ${fAgo(heartbeat.checkedAt)}`}
+    &middot; {REGIME_STATEMENT}</>;
   const [customMult, setCustomMult] = useState(1);
   const [fullness, setFullness] = useState(75);
   const [fullMinutes, setFullMinutes] = useState(20);
@@ -98,8 +128,8 @@ export default function App() {
   const [inflightSeconds, setInflightSeconds] = useState(30);
   const [utxosPerWallet, setUtxosPerWallet] = useState(10);
   const [anatomyId, setAnatomyId] = useState('call_typical');
-  const [regimeId, setRegimeId] = useState(REGIMES.find((r) => r.current).id);
-  const regime = REGIMES.find((r) => r.id === regimeId);
+  const [regimeId, setRegimeId] = useState(CURRENT.id);
+  const regime = SCENARIOS.find((r) => r.id === regimeId);
   const FACTORS = regime.factors;
 
   const fullnessBlocks = Math.max(fullMinutes, 0) * 60 / BLOCK_TIME_S;
@@ -132,7 +162,8 @@ export default function App() {
           How much NIGHT must a DApp hold to pay its users&rsquo; DUST fees indefinitely? Every fee here is computed
           with the ledger&rsquo;s own formula from the measured cost of a real mainnet transaction, not a rule of thumb.
         </p>
-        <p className="stamp">{STAMP}</p>
+        <p className="stamp">{stamp}</p>
+        {notice && <div className={`banner banner-${notice.kind}`} role="status">{notice.text}</div>}
       </header>
 
       <div className="grid">
@@ -205,30 +236,34 @@ export default function App() {
               <code>overall_price</code> = {fmt(price, 2)}. Fees scale linearly with it.
             </p>
             <p className="muted">
-              The 2&times; to 10&times; scenarios scale the price only. The factors are already at their {fmt(1 / PARAMS.costDimensionMinRatio, 0)}&times; limit,
+              The 2&times; to 10&times; scenarios scale the price only. The factors are already at their {fmt(RATIO, 0)}&times; limit,
               so more of the same traffic raises only the price. Fees move beyond these scenarios only if the network starts filling a
               different resource; see the scenario below.
             </p>
             <h3>Which resource is the network short on?</h3>
             <div className="pills scenario" role="group" aria-label="Which resource is the network short on?">
-              {REGIMES.map((r) => (
+              {SCENARIOS.map((r) => (
                 <button key={r.id} className="pill" aria-pressed={regimeId === r.id} onClick={() => setRegimeId(r.id)}>
                   {r.current ? (
-                    <>Current: {DIM_LABEL[r.dominant]} <span className="tag">live</span> <span className="pill-note">since {fDay(r.from)}</span></>
+                    <>Current: {DIM_LABEL[r.dominant]} <span className="tag">live</span>{!r.settled && <span className="tag tag-warn">unsettled</span>}
+                      {r.since && <span className="pill-note">since {fDay(r.since)}</span>}</>
                   ) : (
-                    <>What if {DIM_LABEL[r.dominant]} {r.dominant === 'write' ? 'are' : 'is'} the bottleneck? <span className="pill-note">as on mainnet {fDayRange(r.from, r.to)}</span></>
+                    <>What if {DIM_LABEL[r.dominant]} {PLURAL[r.dominant] ? 'are' : 'is'} the bottleneck?
+                      {r.periods?.length > 0 && <span className="pill-note">as on mainnet {r.periods.map((x) => (x.to ? fDayRange(x.from, x.to) : `since ${fDay(x.from)}`)).join(', ')}</span>}</>
                   )}
                 </button>
               ))}
             </div>
             <p className="muted" style={{ marginTop: 8 }}>
-              Each fee weights four resources. Whichever one the network is filling is priced at {fmt(1 / PARAMS.costDimensionMinRatio, 0)}&times; the
-              others, so your fees move with everyone else&rsquo;s traffic, not just yours. Mainnet has switched once already. Read- or
-              compute-heavy traffic could switch it again; those cases aren&rsquo;t modeled.
+              Each fee weights four resources. Whichever one the network is filling is priced at {fmt(RATIO, 0)}&times; the
+              others, so your fees move with everyone else&rsquo;s traffic, not just yours.{' '}
+              {SWITCHES > 0 ? <>Mainnet has switched {timesWord(SWITCHES)} already. </> : null}
+              Traffic heavy in another resource could switch it again; the other options price each of those cases.
+              {!CURRENT.settled && <> The factors are moving right now, so &ldquo;current&rdquo; uses the last day&rsquo;s median live factors.</>}
             </p>
             <p className="muted">
               The price is for one <em>full block</em>, not a minimum per transaction. A transaction pays for the fraction of a
-              block it consumes. {regime.current ? 'Right now' : 'In this scenario'} {DIM_LABEL[regime.dominant]} cost{regime.dominant === 'write' ? '' : 's'} {fmt(1 / PARAMS.costDimensionMinRatio, 0)}&times; the other
+              block it consumes. {regime.current ? 'Right now' : 'In this scenario'} {DIM_LABEL[regime.dominant]} cost{PLURAL[regime.dominant] ? '' : 's'} {fmt(regime.factors[regime.dominant] / Math.min(...Object.values(regime.factors)), 1)}&times; the cheapest
               resources, so a full block of {DIM_LABEL[regime.dominant]} costs about {fmt(price * FACTORS[regime.dominant], 1)} DUST.
               {byId.deploy && <> A contract deployment that writes {(byId.deploy.frac.bytes_written * 100).toFixed(0)}% of the block&rsquo;s write
               budget costs {fmt(feeDust(byId.deploy.frac, price, FACTORS), 2)} DUST.</>}
@@ -284,11 +319,11 @@ export default function App() {
                 <tr><td><b>fee at this price</b></td><td className="num"><b>{fmt(anatomy.totalDust, 4)} DUST</b></td><td /></tr>
                 {isMainnet(anatomyPreset) && (() => {
                   const charged = fmt(Number(anatomyPreset.source.feeSpeck) / SPECKS_PER_DUST, 4);
-                  const srcRegime = sourceRegime(anatomyPreset);
+                  const srcDom = sourceDominant(anatomyPreset);
                   const atFloor = Math.abs(anatomyPreset.source.price / FLOOR - 1) < 0.01;
-                  const text = srcRegime?.id === regimeId && mult === 1
+                  const text = srcDom === regime.dominant && regime.settled && mult === 1 && atFloor
                     ? `mainnet charged ${charged} DUST`
-                    : `charged ${charged} DUST on mainnet under ${srcRegime ? srcRegime.label.toLowerCase() : 'its block’s'} factors`
+                    : `charged ${charged} DUST on mainnet when ${srcDom ? DIM_LABEL[srcDom] : 'its block’s'} dominated`
                       + `${atFloor ? ' at the floor' : ` at price ${fmt(anatomyPreset.source.price, 3)}`}, block ${anatomyPreset.source.height.toLocaleString('en-US')}`;
                   return <tr><td colSpan={3} className="muted">{text}</td></tr>;
                 })()}
@@ -362,15 +397,19 @@ export default function App() {
         <h2>Mainnet today</h2>
         <p>
           Mainnet has run ledger 9 since 6 November 2026 (block 3,346,139). Ledger 9 floors the block price at
-          <code>min_block_price</code> = {FLOOR}, and mainnet has sat at or within 1% of that floor ever since, so sponsoring fees costs real DUST: a
-          typical contract call is about {fmt(feeDust(byId.call_typical.frac, FLOOR, REGIMES.find((r) => r.current).factors), 2)} DUST. Every preset above is a
+          <code>min_block_price</code> = {FLOOR}. {PARAMS.priceAboveFloor
+            ? <>Over the last day mainnet&rsquo;s median price was {PARAMS.overallPrice.toFixed(2)}, above the floor</>
+            : <>Over the last day mainnet&rsquo;s median price was at the floor</>}, so sponsoring fees costs real DUST: a
+          typical contract call is about {fmt(feeDust(byId.call_typical.frac, PARAMS.overallPrice, CURRENT.factors), 2)} DUST. Every preset above is a
           real mainnet transaction, and the fee this page computes for it matches what mainnet charged to within 0.0001%, at the
           parameters of the block it landed in.
         </p>
         <p>
           The per-dimension factors are not fixed. They sit at the <code>cost_dimension_min_ratio</code> clamp: whichever dimension the
-          network is filling is priced at {fmt(1 / PARAMS.costDimensionMinRatio, 0)}&times; the others. From 8 to 22 November that was block space; since
-          22 November it has been state writes. The &ldquo;Which resource is the network short on?&rdquo; choice above prices both.
+          network is filling is priced at {fmt(RATIO, 0)}&times; the others. Since the upgrade:{' '}
+          {PARAMS.regimes.map((r, k) => (
+            <span key={r.fromHeight}>{k > 0 && '; '}{DIM_LABEL[r.dominant]}{r.settled ? '' : ' (unsettled)'} {r.to ? fDayRange(r.from, r.to) : `since ${fDay(r.from)}`}</span>
+          ))}. The &ldquo;Which resource is the network short on?&rdquo; choice above prices each resource.
         </p>
         <p>
           <b>Holding NIGHT for DUST.</b> NIGHT generates DUST only once it is registered. cNIGHT on Cardano registers on Cardano. NIGHT
@@ -411,12 +450,15 @@ export default function App() {
         <h2>The shapes, measured</h2>
         <div className="scroll">
           <table className="plain">
-            <thead><tr><th>Shape</th><th>Source</th><th className="num">Bytes</th><th className="num">Written</th><th className="num">Fee at floor, this regime</th><th className="num">Mainnet charged</th></tr></thead>
+            <thead><tr><th>Transaction</th><th>Source</th><th className="num">Bytes</th><th className="num">Written</th><th className="num">Fee at floor, this regime</th><th className="num">Mainnet charged</th></tr></thead>
             <tbody>
               {PRESETS.map((p) => (
                 <tr key={p.id}>
                   <td>{p.label}</td>
-                  <td className="muted">{sourceLabel(p)}</td>
+                  <td className="muted">
+                    {isMainnet(p) ? <>shape measured {shapeDate(p)}, priced today</> : sourceLabel(p)}
+                    {isCarried(p) && <span className="tag tag-muted" title={carriedTitle(p)}>carried forward</span>}
+                  </td>
                   <td className="num">{p.source.bytes.toLocaleString('en-US')}</td>
                   <td className="num">{p.source.bytesWritten.toLocaleString('en-US')}</td>
                   <td className="num">{fmt(feeDust(p.frac, FLOOR, FACTORS), 3)} DUST</td>
@@ -439,10 +481,10 @@ export default function App() {
           <p className="small">
             Factors (reads / compute / block space / state writes), clamped at <code>cost_dimension_min_ratio</code> = {PARAMS.costDimensionMinRatio} and
             normalized to average 1:{' '}
-            {REGIMES.map((r, k) => (
-              <span key={r.id}>{k > 0 && '; '}{r.current ? `state writes short, since ${fDay(r.from)}` : `block space short, ${fDayRange(r.from, r.to)}`}{' '}
+            {SCENARIOS.map((r, k) => (
+              <span key={r.id}>{k > 0 && '; '}{DIM_LABEL[r.dominant]} short{r.current ? ' (current)' : ''}{' '}
                 {r.factors.read.toFixed(4)} / {r.factors.compute.toFixed(4)} / {r.factors.block.toFixed(4)} / {r.factors.write.toFixed(4)}</span>
-            ))}. Live at block {PARAMS.height.toLocaleString('en-US')}:{' '}
+            ))}. Day median at block {PARAMS.height.toLocaleString('en-US')}:{' '}
             {PARAMS.liveFactors.read.toFixed(4)} / {PARAMS.liveFactors.compute.toFixed(4)} / {PARAMS.liveFactors.block.toFixed(4)} / {PARAMS.liveFactors.write.toFixed(4)}.
             The compute cost already includes the ledger&rsquo;s validation, guaranteed and fallible factors
             ({PARAMS.costModelFactors.validation_factor} / {PARAMS.costModelFactors.guaranteed_factor} / {PARAMS.costModelFactors.fallible_factor}).
@@ -456,7 +498,7 @@ export default function App() {
       </section>
 
       <footer>
-        <p className="stamp">{STAMP}</p>
+        <p className="stamp">{stamp}</p>
         Calibrated on {presetsData.counts.mainnet.toLocaleString('en-US')} ledger-9 mainnet transactions (blocks{' '}
         {presetsData.counts.range[0].toLocaleString('en-US')}&ndash;{presetsData.counts.range[1].toLocaleString('en-US')}), each costed with
         <code>Transaction.cost(params)</code> at its parent block&rsquo;s parameters and compared with the fee it was charged. Regenerate with

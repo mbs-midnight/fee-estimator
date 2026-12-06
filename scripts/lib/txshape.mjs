@@ -27,6 +27,8 @@ export function parseTx(s) {
     unshieldedOutputs: 0,
     dustSpends: 0,
     dustRegistrations: 0,
+    shieldedInputs: (s.match(/<shielded input /g) || []).length,
+    shieldedOutputs: (s.match(/<shielded output /g) || []).length,
     shieldedGuaranteed: /guaranteed_coins: Some/.test(s),
     shieldedFallible: /fallible_coins: \{\s*[^}\s]/.test(s),
   };
@@ -105,4 +107,38 @@ export function classify(shape, kind) {
   if (shape.unshieldedInputs > 0) return shape.fallibleUnshieldedOffers ? 'transfer_fallible' : 'transfer_guaranteed';
   if (shape.dustSpends > 0) return 'dust_spend_only';
   return kind;
+}
+
+// Family key: what a preset is pinned to across weekly windows.
+//   contract calls   call:<address>/<entryPoint>[+<address>/<entryPoint>...]:<segment>
+//                    (from the indexer's contractActions, in transaction order).
+//                    segment is fallible if any call has a fallible transcript,
+//                    else guaranteed. The same entry point can do very different
+//                    work in each (mintShadow: segment follows payload size), so
+//                    the two are separate families.
+//   everything else  a shape key, e.g. transfer:1in-2out:guaranteed,
+//                    shielded:1in-2out:fallible, deploy
+export const callSegment = (shape) => ((shape.calls ?? []).some((c) => c.f) ? 'fallible' : 'guaranteed');
+
+export function familyKey(shape, actions = []) {
+  const calls = actions.filter((a) => a.__typename === 'ContractCall');
+  if (calls.length) {
+    return {
+      key: 'call:' + calls.map((a) => `${a.address}/${a.entryPoint}`).join('+') + ':' + callSegment(shape),
+      label: (shape.calls?.length ? shape.calls.map((c) => c.entry) : calls.map((a) => a.entryPoint)).join(' + ') + ` (${callSegment(shape)})`,
+    };
+  }
+  if (actions.some((a) => a.__typename === 'ContractDeploy') || shape.deploys > 0) return { key: 'deploy', label: 'contract deployment' };
+  if (actions.some((a) => a.__typename === 'ContractUpdate') || shape.maintenance > 0) return { key: 'maintenance', label: 'contract maintenance update' };
+  if (shape.dustRegistrations > 0) return { key: 'dust_registration', label: 'DUST registration' };
+  if (shape.shieldedGuaranteed || shape.shieldedFallible) {
+    const seg = shape.shieldedFallible ? 'fallible' : 'guaranteed';
+    return { key: `shielded:${shape.shieldedInputs}in-${shape.shieldedOutputs}out:${seg}`, label: `shielded transfer, ${shape.shieldedInputs} in / ${shape.shieldedOutputs} out, ${seg}` };
+  }
+  if (shape.unshieldedInputs > 0) {
+    const seg = shape.fallibleUnshieldedOffers ? 'fallible' : 'guaranteed';
+    return { key: `transfer:${shape.unshieldedInputs}in-${shape.unshieldedOutputs}out:${seg}`, label: `unshielded transfer, ${shape.unshieldedInputs} in / ${shape.unshieldedOutputs} out, ${seg}` };
+  }
+  if (shape.dustSpends > 0) return { key: 'dust_spend_only', label: 'DUST spend only' };
+  return { key: 'other', label: 'other' };
 }

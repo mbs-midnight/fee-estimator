@@ -17,6 +17,9 @@
 // The ledger-8 and pre-9.1 stagenet data that v3 was built from is kept in
 // data/archive/ and not used here.
 //
+// Bootstrap only (picks presets by rule from a full scan). The weekly refresh
+// updates presets family by family instead; after a re-bootstrap, run
+// scripts/refresh/pin_families.mjs to pin each preset to its family.
 // Usage: npm run presets
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -27,7 +30,6 @@ const data = (f) => join(here, '..', 'data', f);
 const DIMS = ['read_time', 'compute_time', 'block_usage', 'bytes_written', 'bytes_churned'];
 
 const params = JSON.parse(readFileSync(data('mainnet_params.json'), 'utf8'));
-const history = JSON.parse(readFileSync(data('mainnet_param_history.json'), 'utf8'));
 const rows = readFileSync(data('scan/shapes_mainnet_l9.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l))
   .filter((r) => !r.error && r.result !== 'FAILURE');
 const lim = params.block_limits_ps_bytes;
@@ -57,6 +59,7 @@ const preset = (id, label, group, r, note, extra = {}) => ({
   source: {
     net: 'mainnet', height: r.height, hash: r.hash, bytes: r.bytes, bytesWritten: r.abs.bytes_written,
     kind: r.kind, class: r.class, family: r.family,
+    familySize: r.family ? (families.get(r.family)?.length ?? null) : null,
     feeSpeck: r.fee, exactFeeSpeck: r.exactFee,
     price: r.price, factors: r.factors,
   },
@@ -96,69 +99,15 @@ const presets = [
     `Median of ${deploys.length} mainnet deployments. Ledger 9.1.0.1 charges each deploy for its full initial state.`),
 ];
 
-// Fee regime over the ledger-9 period, from the parameter history.
-const hs = [...history.history].sort((a, b) => a.height - b.height);
-const iso = (t) => new Date(t < 1e12 ? t * 1000 : t).toISOString().slice(0, 16) + 'Z';
-const regimes = [];
-for (const s of hs) {
-  const last = regimes[regimes.length - 1];
-  if (!last || last.dominant !== s.dominant) regimes.push({ dominant: s.dominant, fromHeight: s.height, from: iso(s.timestamp), samples: 0, atClamp: 0 });
-  const cur = regimes[regimes.length - 1];
-  cur.samples++; if (s.nonMaxAtClamp.every(Boolean)) cur.atClamp++;
-}
-// Fold the short flips right after the upgrade into one "settling" period.
-const longRegimes = regimes.filter((r) => r.samples >= 20);
-const current = longRegimes[longRegimes.length - 1];
-const scanPriceAbove = rows.filter((r) => r.price > params.min_block_price);
-// The two long regimes a sponsor should plan against, each with the clamp
-// factor set it settles at (the most common exact-at-clamp sample).
-const toFactors = (f) => ({ read: f[0], compute: f[1], block: f[2], write: f[3] });
-const clampSet = (from, to) => {
-  const at = hs.filter((s) => s.height >= from && (to == null || s.height < to) && s.nonMaxAtClamp.every(Boolean));
-  const m = new Map();
-  for (const s of at) { const k = JSON.stringify(s.factors); m.set(k, (m.get(k) ?? 0) + 1); }
-  return toFactors(JSON.parse([...m.entries()].sort((a, b) => b[1] - a[1])[0][0]));
-};
-const blockRegime = longRegimes.find((r) => r.dominant === 'block');
-const nextAfter = (r) => longRegimes[longRegimes.indexOf(r) + 1];
-const feeRegimes = [
-  { id: 'write', label: 'Write-dominant', from: current.from.slice(0, 10), to: null, fromHeight: current.fromHeight,
-    dominant: current.dominant, factors: clampSet(current.fromHeight, null), current: true },
-  ...(blockRegime ? [{ id: 'block', label: 'Block-usage-dominant', from: blockRegime.from.slice(0, 10),
-    to: nextAfter(blockRegime)?.from.slice(0, 10) ?? null, fromHeight: blockRegime.fromHeight,
-    dominant: 'block', factors: clampSet(blockRegime.fromHeight, nextAfter(blockRegime)?.fromHeight), current: false }] : []),
-];
-
-const regime = {
-  statement: `price at min_block_price; factors at the cost_dimension_min_ratio clamp, ${current.dominant} dominant (since ${current.from.slice(0, 10)})`,
-  priceAtFloor: `${history.priceAtFloor} of ${history.samples} samples (every ${history.step} blocks from ${history.from} to ${history.to}); in the ${fmtN(rows.length)} scanned transactions, ${scanPriceAbove.length} were priced above the floor (max ${Math.max(...rows.map((r) => r.price)).toFixed(3)})`,
-  factorRegimes: longRegimes.map((r) => ({ dominant: r.dominant, fromHeight: r.fromHeight, from: r.from, samples: r.samples, samplesExactlyAtClamp: r.atClamp })),
-  note: 'The clamp pins every factor except the dominant one at cost_dimension_min_ratio (0.25) of the dominant, then all four are normalized to average 1: 4/7 and 16/7. Which dimension dominates has changed once since the upgrade.',
-};
-
+// Live parameters (price, factors, regimes) live in src/params.json, built by
+// scripts/refresh/build_params.mjs, so the daily refresh can update them
+// without a scan.
 const out = {
   generatedAt: new Date().toISOString(),
   ledger: 'ledger 9 (9.1.0.x); decoded with ' + params.decoder,
-  params: {
-    network: 'mainnet', height: params.block.height, timestamp: params.block.iso,
-    overallPrice: params.fee_prices.overall_price,
-    minBlockPrice: params.min_block_price,
-    priceAdjustmentA: params.price_adjustment_a_parameter,
-    costDimensionMinRatio: params.cost_dimension_min_ratio,
-    costModelFactors: params.cost_model_factors,
-    liveFactors: {
-      read: params.fee_prices.read_factor, compute: params.fee_prices.compute_factor,
-      block: params.fee_prices.block_usage_factor, write: params.fee_prices.write_factor,
-    },
-    regime,
-  },
   dims: DIMS,
   blockLimits: lim,
-  // Default factors: the current regime's clamp set. The live factors at the
-  // stamped block are in params.liveFactors (they wobble a few tenths of a
-  // percent off the clamp between blocks).
-  feeFactors: feeRegimes[0].factors,
-  feeRegimes,
+  minFamily: MIN_FAMILY,
   counts: {
     mainnet: rows.length,
     range: [Math.min(...rows.map((r) => r.height)), Math.max(...rows.map((r) => r.height))],
@@ -173,9 +122,6 @@ writeFileSync(join(here, '..', 'src', 'presets.json'), JSON.stringify(out, null,
 const cited = new Set(presets.map((p) => p.source.hash));
 writeFileSync(data('mainnet_l9_cited.jsonl'), rows.filter((r) => cited.has(r.hash)).map((r) => JSON.stringify(r)).join('\n') + '\n');
 
-// Record the regime in the parameter dump too.
-writeFileSync(data('mainnet_params.json'), JSON.stringify({ ...params, regime }, null, 2) + '\n');
 
 console.log(`wrote src/presets.json: ${presets.length} presets from ${fmtN(rows.length)} mainnet transactions`);
 for (const p of presets) console.log(`  ${p.id.padEnd(20)} h=${p.source.height} ${String(p.source.bytes).padStart(6)} B written=${String(p.source.bytesWritten).padStart(5)} charged=${(Number(p.source.feeSpeck) / 1e15).toFixed(4)} ${p.source.family ?? p.source.class}`);
-console.log('regime:', regime.statement);

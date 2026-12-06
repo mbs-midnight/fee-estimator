@@ -5,7 +5,7 @@
 // ledgerParameters deserialize with the ledger-9 decoder (the ledger-8
 // parameter encoding is a different tagged version and is rejected).
 //
-// Usage: BLOCKFROST_PROJECT_ID=... node scripts/netparams.mjs [--boundary]
+// Usage: npm run netparams -- [--boundary]
 import { writeFileSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';

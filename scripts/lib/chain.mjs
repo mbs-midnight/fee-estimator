@@ -3,63 +3,93 @@
 // decompose_v8.mjs, stagenet/decompose_all.mjs) to use this repo's own
 // @midnightntwrk/ledger-v9 instead of absolute paths into another project.
 //
-// Endpoint. The Midnight-hosted mainnet indexer (indexer.mainnet.midnight.network)
-// was retired on 2026-10-09 and now answers 410 ENDPOINT_DECOMMISSIONED. Set one of:
-//   MIDNIGHT_INDEXER_URL   full GraphQL URL (your own indexer, or any other)
-//   BLOCKFROST_PROJECT_ID  a Blockfrost "Midnight Mainnet" project id; the
-//                          Blockfrost mainnet indexer URL is used with it.
+// Data source. Any indexer that serves the Midnight indexer v4 GraphQL schema:
+//   INDEXER_URL           GraphQL endpoint (required in CI; keep tokens out of it)
+//   INDEXER_AUTH_HEADER   optional header name for auth, e.g. project_id (Blockfrost)
+//   INDEXER_AUTH_VALUE    that header's value (a secret)
+// For local runs, BLOCKFROST_PROJECT_ID alone is accepted as a shortcut for the
+// Blockfrost mainnet endpoint with a project_id header. The Midnight-hosted
+// mainnet indexer was retired on 2026-10-09 (410 ENDPOINT_DECOMMISSIONED).
 import * as ledger from '@midnightntwrk/ledger-v9';
+import { createHash } from 'node:crypto';
 
 export { ledger };
 
-export function indexerUrl() {
-  if (process.env.MIDNIGHT_INDEXER_URL) return process.env.MIDNIGHT_INDEXER_URL;
-  if (process.env.BLOCKFROST_PROJECT_ID) {
-    return `https://midnight-mainnet.blockfrost.io/api/v0?project_id=${encodeURIComponent(process.env.BLOCKFROST_PROJECT_ID)}`;
-  }
-  throw new Error('Set MIDNIGHT_INDEXER_URL or BLOCKFROST_PROJECT_ID (see scripts/lib/chain.mjs).');
-}
+const BLOCKFROST_MAINNET = 'https://midnight-mainnet.blockfrost.io/api/v0';
 
-// Never print the URL: it may carry a project id.
+export function source() {
+  const env = process.env;
+  if (env.INDEXER_URL) {
+    const headerName = env.INDEXER_AUTH_HEADER || null;
+    if (headerName && !env.INDEXER_AUTH_VALUE) throw new SourceUnavailable('INDEXER_AUTH_HEADER is set but INDEXER_AUTH_VALUE is empty');
+    return { url: env.INDEXER_URL, headers: headerName ? { [headerName]: env.INDEXER_AUTH_VALUE } : {} };
+  }
+  if (env.MIDNIGHT_INDEXER_URL) return { url: env.MIDNIGHT_INDEXER_URL, headers: {} };
+  if (env.BLOCKFROST_PROJECT_ID) return { url: BLOCKFROST_MAINNET, headers: { project_id: env.BLOCKFROST_PROJECT_ID } };
+  throw new SourceUnavailable('no data source configured: set INDEXER_URL (and INDEXER_AUTH_HEADER / INDEXER_AUTH_VALUE if it needs auth)');
+}
+export const indexerUrl = () => source().url;
+
+// Never print the full URL or headers: either may carry a token.
 export function indexerLabel() {
-  const u = new URL(indexerUrl());
+  const u = new URL(source().url);
   return u.host + u.pathname;
 }
 
-// Request accounting, so a run can report how much Blockfrost quota it used.
+// Failure classes, used by the refresh jobs to decide what the page and the
+// issue tracker are told. Anything else is unclassified.
+export class SourceUnavailable extends Error { constructor(m) { super(m); this.name = 'SourceUnavailable'; this.failureClass = 'source_unavailable'; } }
+export class SchemaMismatch extends Error { constructor(m) { super(m); this.name = 'SchemaMismatch'; this.failureClass = 'schema_mismatch'; } }
+export class UpgradeDetected extends Error { constructor(m) { super(m); this.name = 'UpgradeDetected'; this.failureClass = 'upgrade_detected'; } }
+
+// Request accounting, so a run can report how much indexer quota it used.
 export const stats = { requests: 0, retries: 0, byStatus: {} };
 export function statsLine() {
   return `requests=${stats.requests} retries=${stats.retries} status=${JSON.stringify(stats.byStatus)}`;
 }
 
-class Fatal extends Error {}
+const SCHEMA_ERROR = /Unknown (field|type|argument)|Cannot query field|Unknown fragment|is not defined by type|Field .* argument .* of type .* is required|did you mean/i;
 
-// POST a GraphQL query. Retries 429 and 5xx (and network errors) with
-// exponential backoff and jitter, honouring Retry-After; any other 4xx is fatal
-// (a 403 means a bad or wrong-network project id, and retrying won't fix it).
+// POST a GraphQL query.
+//   401/403/404/410             -> SourceUnavailable at once (retrying won't help)
+//   429, 5xx, network errors    -> retried with backoff (honouring Retry-After),
+//                                  then SourceUnavailable
+//   a non-JSON 200              -> SourceUnavailable (an HTML error page, a parked domain)
+//   GraphQL validation errors   -> SchemaMismatch at once
 export async function gql(query, { tries = 8, baseMs = 1000, maxMs = 60000 } = {}) {
-  const url = indexerUrl();
+  const { url, headers } = source();
   let last;
   for (let a = 0; a < tries; a++) {
     let wait = Math.min(maxMs, baseMs * 2 ** a) * (0.5 + Math.random());
     try {
       stats.requests++;
-      const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query }) });
+      let r;
+      try {
+        r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ query }) });
+      } catch (e) {
+        const code = e?.cause?.code ?? e?.code;
+        throw Object.assign(new Error(`network error ${code ?? ''}: ${String(e?.cause?.message ?? e.message).slice(0, 120)}`), { network: true, code });
+      }
       stats.byStatus[r.status] = (stats.byStatus[r.status] ?? 0) + 1;
       const text = await r.text();
+      if ([401, 403, 404, 410].includes(r.status)) throw new SourceUnavailable(`HTTP ${r.status}: ${text.slice(0, 200)}`);
       if (r.status === 429 || r.status >= 500) {
         const ra = Number(r.headers.get('retry-after'));
         if (ra > 0) wait = Math.min(maxMs, ra * 1000);
         throw new Error(`HTTP ${r.status}: ${text.slice(0, 160)}`);
       }
       let j;
-      try { j = JSON.parse(text); } catch { throw new Fatal(`HTTP ${r.status}: ${text.slice(0, 160)}`); }
-      if (r.status >= 400) throw new Fatal(`HTTP ${r.status}: ${text.slice(0, 200)}`);
-      if (j.errors && !j.data) throw new Error(JSON.stringify(j.errors).slice(0, 300));
-      if (j.errors) console.error('graphql partial errors:', JSON.stringify(j.errors).slice(0, 200));
+      try { j = JSON.parse(text); } catch { throw new SourceUnavailable(`HTTP ${r.status}, not JSON: ${text.slice(0, 160)}`); }
+      if (r.status >= 400) throw new SourceUnavailable(`HTTP ${r.status}: ${text.slice(0, 200)}`);
+      if (j.errors) {
+        const msg = JSON.stringify(j.errors).slice(0, 300);
+        if (SCHEMA_ERROR.test(msg)) throw new SchemaMismatch(`GraphQL validation: ${msg}`);
+        if (!j.data) throw new Error(msg);
+        console.error('graphql partial errors:', msg.slice(0, 200));
+      }
       return j.data;
     } catch (e) {
-      if (e instanceof Fatal) throw e;
+      if (e instanceof SourceUnavailable || e instanceof SchemaMismatch) throw e;
       last = e;
       if (a < tries - 1) {
         stats.retries++;
@@ -68,13 +98,14 @@ export async function gql(query, { tries = 8, baseMs = 1000, maxMs = 60000 } = {
       }
     }
   }
-  throw last;
+  throw new SourceUnavailable(`gave up after ${tries} attempts: ${String(last?.message ?? last).slice(0, 200)}`);
 }
 
 // Raw response headers of a trivial query, for the preflight version check.
 export async function probeHeaders() {
   stats.requests++;
-  const r = await fetch(indexerUrl(), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query: '{ __typename }' }) });
+  const { url, headers } = source();
+  const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ query: '{ __typename }' }) });
   stats.byStatus[r.status] = (stats.byStatus[r.status] ?? 0) + 1;
   await r.text();
   return Object.fromEntries(r.headers.entries());
@@ -164,6 +195,9 @@ export function summarizeParams(params) {
       dust_grace_period_s: Number(d.dustGracePeriodSeconds),
       time_to_cap_s: Number(d.timeToCapSeconds),
     },
+    // Fingerprint of the per-operation cost model (runtime costs, baseline, the
+    // three compute factors). It changes only by governance.
+    cost_model_hash: createHash('sha256').update(params.transactionCostModel.toString()).digest('hex').slice(0, 16),
     cardano_to_midnight_bridge_fee_basis_points: integer(s, 'cardano_to_midnight_bridge_fee_basis_points'),
     c_to_m_bridge_min_amount: integer(s, 'c_to_m_bridge_min_amount'),
   };

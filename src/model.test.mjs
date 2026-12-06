@@ -78,3 +78,26 @@ test('concurrency: wallets = ceil(in-flight / UTXOs per wallet)', () => {
   assert.equal(ten.totalUtxos, 30);
   assert.ok(Math.abs(ten.nightPerUtxo - one.nightPerWallet) < 1e-9);
 });
+
+test('UTXO warnings: peak coverage vs one-fee hard limit', () => {
+  const call = presets.presets.find((p) => p.id === 'call_typical');
+  const base = { rows: [{ frac: call.frac, txPerDay: 1000 }], price: 10, factors: presets.feeFactors,
+    bufferPct: 25, nightUsd: 0.02, peakTxPerHour: 300, peakHours: 2, inflightSeconds: 30, utxosPerWallet: 10 };
+  // Default page state: each UTXO regenerates less than a fee between turns, but
+  // its full reservoir easily covers its share of a 2 h peak. No warning.
+  const d = budget(base);
+  assert.ok(d.utxoRegenPerTurn < d.avgFee);
+  assert.equal(d.utxoPeakAtRisk, false);
+  assert.equal(d.utxoTooSmall, false);
+  assert.ok(Math.abs(d.utxoPeakSpend - 2 * (300 / d.totalUtxos) * d.avgFee) < 1e-9);
+
+  // A long, heavy peak spread over few UTXOs drains them: at risk, but each
+  // reservoir still holds more than one fee.
+  const long = budget({ ...base, peakTxPerHour: 3000, peakHours: 48, inflightSeconds: 1, utxosPerWallet: 1 });
+  assert.equal(long.utxoPeakAtRisk, true);
+  assert.equal(long.utxoTooSmall, false);
+
+  // Hard limit: so many UTXOs that each reservoir is below one fee.
+  const tiny = budget({ ...base, rows: [{ frac: call.frac, txPerDay: 1 }], utxosPerWallet: 10000 });
+  assert.equal(tiny.utxoTooSmall, true);
+});

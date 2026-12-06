@@ -100,7 +100,7 @@ would also raise that dimension's factor, so heavy-write workloads are understat
 ## What the estimator says
 
 - **Mainnet sponsorship costs real DUST.** Mainnet has run ledger 9 since
-  6 November 2026 (block 3,346,139) and has sat at the floor price of 10 since.
+  6 November 2026 (block 3,346,139) and has sat at or within 1% of the floor price of 10 since.
   A typical contract call costs about 0.27 DUST.
 - **The fallible segment no longer doubles the write cost.** v3 measured 0.26
   vs 0.55 DUST for the same transfer in the guaranteed and fallible segments on

@@ -125,8 +125,16 @@ export function budget({ rows, price, factors, bufferPct, nightUsd, peakTxPerHou
   const utxoReservoirDust = nightPerUtxo * DUST_CAP_PER_NIGHT;
   const utxoTurnSeconds = peakTxPerSecond > 0 ? totalUtxos / peakTxPerSecond : Infinity;
   const utxoRegenPerTurn = nightPerUtxo * DUST_PER_NIGHT_PER_DAY / 86400 * utxoTurnSeconds;
+  // Hard limit: a UTXO whose full reservoir is below one fee can never pay.
   const utxoTooSmall = utxoReservoirDust < avgFee;
-  const utxoRegenShort = Number.isFinite(utxoRegenPerTurn) && utxoRegenPerTurn < avgFee;
+  // Peak risk: over the peak, each UTXO pays its share of the peak's fees
+  // (peak_hours x its turns per hour x avg fee) from its reservoir plus what it
+  // regenerates during the peak. It runs dry only if that is not enough.
+  const utxoTurnsPerHour = totalUtxos > 0 ? peakTxPerHour / totalUtxos : 0;
+  const utxoPeakSpend = peakHours * utxoTurnsPerHour * avgFee;
+  const utxoPeakRegen = nightPerUtxo * DUST_PER_NIGHT_PER_DAY / 24 * peakHours;
+  const utxoPeakAvailable = utxoReservoirDust + utxoPeakRegen;
+  const utxoPeakAtRisk = utxoPeakSpend > utxoPeakAvailable;
 
   return {
     priced, txPerDay, dailyBurn, avgFee,
@@ -135,7 +143,8 @@ export function budget({ rows, price, factors, bufferPct, nightUsd, peakTxPerHou
     runwayDaysNoGeneration: dailyBurn > 0 ? reservoirDust / dailyBurn : Infinity,
     peakBurnPerHour, generationPerHour, netDrainPerHour, burstHoursCovered, nightForPeak, refillHours,
     concurrent, utxos, walletsNeeded, totalUtxos, nightPerWallet, nightPerUtxo,
-    utxoReservoirDust, utxoTurnSeconds, utxoRegenPerTurn, utxoTooSmall, utxoRegenShort,
+    utxoReservoirDust, utxoTurnSeconds, utxoRegenPerTurn, utxoTooSmall,
+    utxoTurnsPerHour, utxoPeakSpend, utxoPeakRegen, utxoPeakAvailable, utxoPeakAtRisk,
     usdRecommended: nightRecommended * nightUsd,
     usdForPeak: nightForPeak * nightUsd,
   };

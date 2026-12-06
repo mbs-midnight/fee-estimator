@@ -19,7 +19,7 @@ const isMainnet = (p) => p.source.net === 'mainnet';
 const sourceLabel = (p) => (isMainnet(p) ? `mainnet #${p.source.height.toLocaleString('en-US')}` : `built on ${p.source.net}, priced at mainnet parameters`);
 
 const PRICE_SCENARIOS = [
-  { id: 'floor', label: 'Floor (10)', mult: 1, desc: 'The ledger-9 minimum block price, min_block_price. Mainnet has sat here since the upgrade on 6 Nov 2026, and the price rests here whenever blocks stay under 50% full.' },
+  { id: 'floor', label: 'Floor (10)', mult: 1, desc: 'The ledger-9 minimum block price, min_block_price. Mainnet has sat at or within 1% of it since the upgrade on 6 Nov 2026, and the price rests here whenever blocks stay under 50% full.' },
   { id: 'x2', label: '2×', mult: 2, desc: 'Sustained blocks above half full push the price up geometrically. 2× takes about 6 minutes at 75% fullness.' },
   { id: 'x5', label: '5×', mult: 5, desc: 'About 15 minutes at 75% fullness, or 35 minutes at 60%.' },
   { id: 'x10', label: '10×', mult: 10, desc: 'About 21 minutes at 75% fullness. The price has no ceiling; it falls back at the same rate once blocks drop under 50%.' },
@@ -314,8 +314,10 @@ export default function App() {
               <Stat k="NIGHT per UTXO" v={fInt(result.nightPerUtxo)} s={`${fInt(result.nightPerWallet)} per wallet`} />
               <Stat k="DUST per UTXO when full" v={`${fmt(result.utxoReservoirDust)} DUST`} tone={result.utxoTooSmall ? 'warn' : 'ok'}
                 s={result.utxoTooSmall ? `below the ${fmt(result.avgFee, 3)} DUST average fee: UTXO too small` : `covers the ${fmt(result.avgFee, 3)} DUST average fee`} />
-              <Stat k="Regenerated between turns" v={Number.isFinite(result.utxoRegenPerTurn) ? `${fmt(result.utxoRegenPerTurn, 3)} DUST` : '—'} tone={result.utxoRegenShort ? 'warn' : 'ok'}
-                s={Number.isFinite(result.utxoTurnSeconds) ? `each UTXO is used every ${fHours(result.utxoTurnSeconds / 3600)} at peak` : 'no peak load'} />
+              <Stat k="Each UTXO over the peak" v={result.utxoPeakSpend > 0 ? `${fmt(result.utxoPeakSpend, 3)} DUST` : '—'} tone={result.utxoPeakAtRisk ? 'warn' : 'ok'}
+                s={result.utxoPeakSpend > 0
+                  ? `${fmt(result.utxoTurnsPerHour, 2)} tx/h for ${peakHours} h, against ${fmt(result.utxoPeakAvailable)} DUST (reservoir + ${fmt(result.utxoPeakRegen, 3)} regenerated)${result.utxoPeakAtRisk ? ': runs dry' : ''}`
+                  : 'no peak load'} />
             </div>
             <p className="muted" style={{ marginTop: 10 }}>
               The wallet SDK tracks pending DUST per DUST UTXO, and every NIGHT UTXO backs exactly one DUST UTXO, so a wallet can have as
@@ -336,7 +338,7 @@ export default function App() {
         <h2>Mainnet today</h2>
         <p>
           Mainnet has run ledger 9 since 6 November 2026 (block 3,346,139). Ledger 9 floors the block price at
-          <code>min_block_price</code> = {FLOOR}, and mainnet has sat at that floor ever since, so sponsoring fees costs real DUST: a
+          <code>min_block_price</code> = {FLOOR}, and mainnet has sat at or within 1% of that floor ever since, so sponsoring fees costs real DUST: a
           typical contract call is about {fmt(feeDust(byId.call_typical.frac, FLOOR, REGIMES.find((r) => r.current).factors), 2)} DUST. Every preset above is a
           real mainnet transaction, and the fee this page computes for it matches what mainnet charged to within 0.0001%, at the
           parameters of the block it landed in.

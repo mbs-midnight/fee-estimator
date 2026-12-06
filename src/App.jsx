@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import presetsData from './presets.json';
 import PARAMS from './params.json';
-import { HEARTBEAT_URL, banner as bannerFor, dataAsOf } from './status.js';
+import { HEARTBEAT_URL, banner as bannerFor, stampText, calibrationLine } from './status.js';
 import {
   budget, feeDust, feeAnatomy, priceMultiplier, blocksToMultiply,
   DUST_CAP_PER_NIGHT, DUST_PER_NIGHT_PER_DAY, TIME_TO_CAP_S, SPECKS_PER_DUST, BLOCK_TIME_S,
@@ -26,10 +26,6 @@ const fDayRange = (a, b) => {
   return ma === mb ? `${da}–${db} ${mb}` : `${fDay(a)} – ${fDay(b)}`;
 };
 const fDate = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
-const fAgo = (iso) => {
-  const h = (Date.now() - Date.parse(iso)) / 3600000;
-  return h < 1 ? 'under an hour ago' : h < 48 ? `${Math.round(h)} h ago` : `${Math.round(h / 24)} days ago`;
-};
 const REGIME_STATEMENT = `price ${PARAMS.priceAboveFloor ? `${PARAMS.overallPrice.toFixed(3)} (day median), above` : 'at'} min_block_price; `
   + (CURRENT.settled ? `factors at the cost_dimension_min_ratio clamp, ${DIM_LABEL[CURRENT.dominant]} dominant` : `factors unsettled, ${DIM_LABEL[CURRENT.dominant]} highest`);
 const isMainnet = (p) => p.source.net === 'mainnet';
@@ -40,6 +36,7 @@ const sourceDominant = (p) => {
   return f ? Object.keys(f).reduce((a, b) => (f[a] >= f[b] ? a : b)) : null;
 };
 const isCarried = (p) => p.status?.state === 'carried';
+const CALIBRATION = calibrationLine(presetsData);
 // Every preset's fee is computed at today's parameters; only its shape (the
 // five cost fractions) comes from the source transaction.
 const shapeDate = (p) => (p.source.time ? fDay(p.source.time) : `block ${p.source.height.toLocaleString('en-US')}`);
@@ -113,11 +110,8 @@ export default function App() {
     fetch(HEARTBEAT_URL, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null).then((h) => { if (live) setHeartbeat(h); });
     return () => { live = false; };
   }, []);
-  const asOf = dataAsOf(heartbeat, PARAMS);
   const notice = bannerFor(heartbeat, PARAMS);
-  const stamp = <>Ledger 9 &middot; data as of {fDate(asOf.time)} &middot; block {asOf.height.toLocaleString('en-US')} &middot; refreshed daily
-    {heartbeat === undefined ? ' · checking…' : heartbeat === null ? ' · freshness check unavailable' : ` · last checked ${fAgo(heartbeat.checkedAt)}`}
-    &middot; {REGIME_STATEMENT}</>;
+  const stamp = stampText(heartbeat, PARAMS, REGIME_STATEMENT);
   const [customMult, setCustomMult] = useState(1);
   const [fullness, setFullness] = useState(75);
   const [fullMinutes, setFullMinutes] = useState(20);
@@ -499,11 +493,8 @@ export default function App() {
 
       <footer>
         <p className="stamp">{stamp}</p>
-        Calibrated on {presetsData.counts.mainnet.toLocaleString('en-US')} ledger-9 mainnet transactions (blocks{' '}
-        {presetsData.counts.range[0].toLocaleString('en-US')}&ndash;{presetsData.counts.range[1].toLocaleString('en-US')}), each costed with
-        <code>Transaction.cost(params)</code> at its parent block&rsquo;s parameters and compared with the fee it was charged. Regenerate with
-        {' '}<code>npm run scan</code>, <code>npm run analyze</code>, <code>npm run presets</code>. Governance can change any of these parameters.
-        Ledger-level costs only; proving time and mempool ingest are not modeled.
+        {CALIBRATION}{' '}Parameters refresh daily and transaction shapes weekly, from mainnet. Governance can change any of these
+        parameters. Ledger-level costs only; proving time and mempool ingest are not modeled.
       </footer>
     </div>
   );

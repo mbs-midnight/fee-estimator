@@ -38,3 +38,34 @@ export function banner(heartbeat, params, now = Date.now()) {
     }
   }
 }
+
+const fDate = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const fAgo = (iso, now) => {
+  const h = (now - Date.parse(iso)) / 3600000;
+  return h < 1 ? 'under an hour ago' : h < 48 ? `${Math.round(h)} h ago` : `${Math.round(h / 24)} days ago`;
+};
+
+// The header/footer stamp. With no heartbeat (loading, or the fetch failed)
+// it falls back to the build-time snapshot without comment.
+export function stampText(heartbeat, params, regimeStatement, now = Date.now()) {
+  const asOf = dataAsOf(heartbeat, params);
+  return [
+    'Ledger 9',
+    `data as of ${fDate(asOf.time)}`,
+    `block ${asOf.height.toLocaleString('en-US')}`,
+    'refreshed daily',
+    ...(heartbeat?.checkedAt ? [`last checked ${fAgo(heartbeat.checkedAt, now)}`] : []),
+    regimeStatement,
+  ].join(' · ');
+}
+
+// The footer's calibration line, from presets.json: the most recent preset
+// refresh (an update, or a carried preset reconfirmed) and its block window.
+export function calibrationLine(presetsData) {
+  const measured = presetsData.presets.filter((p) => p.source.net === 'mainnet');
+  const latest = measured
+    .map((p) => ({ at: p.status?.reconfirmedAt ?? p.status?.updatedAt ?? presetsData.generatedAt, window: p.status?.window ?? presetsData.counts.range }))
+    .sort((a, b) => Date.parse(b.at) - Date.parse(a.at))[0];
+  const [a, b] = latest.window;
+  return `Fees modeled from ${measured.length} measured mainnet transaction shapes, last refreshed ${fDate(latest.at)} (blocks ${a.toLocaleString('en-US')}–${b.toLocaleString('en-US')}); each checked against the fee mainnet charged.`;
+}

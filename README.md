@@ -74,7 +74,26 @@ pass on the new data.
 | | When | What | Commits when |
 |---|---|---|---|
 | daily | Tue–Sun 05:17 UTC | schema preflight; tip parameters and protocolVersion (upgrade check); 24 parameter samples across the last day | a governance parameter changes, the dominant resource changes, the factors settle or unsettle, or the day's median price moves > 1% |
-| weekly | Mon 05:17 UTC | the daily check, then a 6,000-block rescan, gated: modeled vs `Transaction.fees` ≤ 10 SPECK; exact vs charged p99 < 0.1%, max < 0.5%; ≥ 300 transactions; no decode errors | a preset's fee moves > 2%, or a preset's family disappears |
+| weekly | Mon 05:17 UTC | the daily check, then a 6,000-block rescan, gated: modeled vs `Transaction.fees` ≤ 10 SPECK; exact vs charged p99 < 0.1%, max < 0.5%; ≥ 300 transactions excluding DUST-spend-only ones; no decode errors | an updatable preset's fee moves > 2%, or a preset switches between measured and carried forward |
+| keepalive | 1st of the month, 06:17 UTC | commits `data/keepalive.json` to `main`, because GitHub disables schedules in public repos after 60 days without activity | always; `vercel.json` skips the deploy when that is the only file changed |
+
+Each preset is pinned to a **family**: contract address + entry point for calls
+(`call:<address>/<entryPoint>`, several joined by `+` for contract-to-contract
+calls), or a shape key otherwise (`transfer:1in-2out:guaranteed`,
+`shielded:1in-2out:fallible`, `deploy`). Weekly, a preset updates only from its
+own family:
+
+- **≥ 50 transactions in the window:** the family must pass the same fee checks
+  on its own rows (the per-family gate). Its median-fee transaction replaces the
+  preset if the fee, at the same price and factors, moves more than 2%.
+- **Fewer than 50:** the preset keeps its committed values and original source
+  block and date. It's marked *carried forward* in `presets.json` and in the
+  page's shapes table.
+- **No transactions at all for 3 weekly runs in a row:** an issue opens
+  ("Preset family missing"). The preset is never swapped automatically.
+
+The missing-run counts live in `preset_state.json` on the heartbeat branch, so
+counting doesn't cause commits.
 
 Every run pushes `last_checked.json` to the orphan `heartbeat` branch. The page
 fetches it from `raw.githubusercontent.com` (no indexer calls from the browser)

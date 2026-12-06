@@ -39,7 +39,10 @@ const sourceDominant = (p) => {
   const f = p.source.factors;
   return f ? Object.keys(f).reduce((a, b) => (f[a] >= f[b] ? a : b)) : null;
 };
-const sourceLabel = (p) => (isMainnet(p) ? `mainnet #${p.source.height.toLocaleString('en-US')}` : `built on ${p.source.net}, priced at mainnet parameters`);
+const isCarried = (p) => p.status?.state === 'carried';
+const sourceLabel = (p) => (isMainnet(p)
+  ? `mainnet #${p.source.height.toLocaleString('en-US')}${p.source.time ? `, ${fDay(p.source.time)}` : ''}${isCarried(p) ? ' (carried forward)' : ''}`
+  : `built on ${p.source.net}, priced at mainnet parameters`);
 
 const PRICE_SCENARIOS = [
   ...(PARAMS.priceAboveFloor ? [{ id: 'live', label: `Live (${PARAMS.overallPrice.toFixed(2)})`, mult: PARAMS.overallPrice / PARAMS.minBlockPrice,
@@ -448,7 +451,10 @@ export default function App() {
               {PRESETS.map((p) => (
                 <tr key={p.id}>
                   <td>{p.label}</td>
-                  <td className="muted">{sourceLabel(p)}</td>
+                  <td className="muted">
+                    {isMainnet(p) ? `mainnet #${p.source.height.toLocaleString('en-US')}${p.source.time ? `, ${fDay(p.source.time)}` : ''}` : sourceLabel(p)}
+                    {isCarried(p) && <span className="tag tag-muted" title="Fewer than 50 transactions in this family in the latest weekly window: values carried forward from the source block.">carried forward</span>}
+                  </td>
                   <td className="num">{p.source.bytes.toLocaleString('en-US')}</td>
                   <td className="num">{p.source.bytesWritten.toLocaleString('en-US')}</td>
                   <td className="num">{fmt(feeDust(p.frac, FLOOR, FACTORS), 3)} DUST</td>

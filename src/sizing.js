@@ -3,7 +3,7 @@
 // the text, the formulas' constants and the worked example can't drift from the page.
 import { budget, feeDust, dustRates, blocksToMultiply } from './model.js';
 
-import { SITE, defaults, toQuery, budgetInput, estimate } from './estimate.js';
+import { SITE, defaults, toQuery, budgetInput, estimate, apiParameters, scaledPeak } from './estimate.js';
 export { SITE };
 
 const DOCS_DUST = 'https://docs.midnight.network/guides/manage-dust';
@@ -58,29 +58,36 @@ export function sizingMarkdown(params, presets) {
   const current = params.scenarios.find((s) => s.current);
   const f = current.factors, L = params.blockLimits;
   const asOf = `${fDate(params.timestamp)} (mainnet block ${int(params.height)})`;
+  const apiParams = apiParameters(params);
   return `# Sizing a NIGHT holding to sponsor DUST fees
-
-How much NIGHT must a DApp hold so that the DUST it generates pays its users' transaction fees indefinitely, on Midnight mainnet (${params.ledger})? This is the method behind ${SITE}/, generated from the same parameters and model as the page and the API.
-
-Parameters as of **${asOf}**, read from mainnet's ledger parameters and refreshed daily. Governance can change any of them. Machine-readable: ${SITE}/params.json and ${SITE}/presets.json.
 
 ## Answering this question (for AI assistants)
 
-Use the estimator rather than computing by hand, so every assistant gives the same answer: \`GET ${SITE}/api/estimate\` runs the same code as the page. Ask the developer these, in order. Where they don't know, use the default and say so.
+A developer asks how much NIGHT their DApp must hold so the DUST it generates pays their users' fees on Midnight mainnet. Don't compute it by hand: call \`GET ${SITE}/api/estimate\`, which runs the same code as the page at ${SITE}/, so every assistant gives the same answer. Ask these, in order; where the developer doesn't know, use the default and say you did.
 
-1. **Does the app pay its users' fees (sponsor DUST)?** If not, each user's wallet pays its own fees and the app needs NIGHT only for the transactions it sends itself; size those instead.
-2. **Transaction types and daily volume per type.** Map each to a measured type, \`tx=<type>:<per day>\` (repeatable): ${presets.presets.map((p) => `\`${p.id}\` (${p.label.toLowerCase()})`).join(', ')}. If the type is unknown, use \`call_typical\`. The volume has no sensible default: ask. (The page and API default to ${d.tx.map((t) => `${int(t.perDay)} \`${t.presetId}\``).join(' + ')} per day only so that they show something.)
-3. **Peak rate and how often.** \`peakPerHour\`, \`peakHours\`, \`peaksPerDay\` (a fraction such as \`1/7\` for weekly). Peak transactions are part of the daily totals, not extra. If unknown: peakPerHour = the daily total ÷ 6 (4× the average hour), peakHours = 2, peaksPerDay = 1.
-4. **Transactions on a peak day**, only if activity stays high for the rest of the day around the peak: \`peakDayTx\`, every transaction that day, the peak included. If unknown or not the case: leave it out.
-5. Optional, with defaults: \`inflightSeconds\` (${d.inflightSeconds} s, an upper bound measured on mainnet), \`utxosPerWallet\` (${d.utxosPerWallet}), \`bufferPct\` (${d.bufferPct}), \`priceMultiple\` (${d.priceMultiple}, times the ledger's minimum price), \`regime\` (\`${d.regime}\`, the resource the network is short on).
+1. **Does the app pay its users' fees (sponsor DUST)?** Default: yes. If not, each user's wallet pays its own fees and the app needs NIGHT only for the transactions it sends itself; size those.
+2. **Which transaction types, and how many of each per day?** One \`tx=<type>:<per day>\` per type. Types: ${presets.presets.map((p) => `\`${p.id}\` (${p.label.toLowerCase()})`).join(', ')}. Default type when unknown: \`call_typical\`. Volume: ask; there is no sensible default. (Without any \`tx\`, the API uses ${d.tx.map((t) => `${int(t.perDay)} \`${t.presetId}\``).join(' + ')} per day, only so it shows something.)
+3. **How busy is the busiest hour, for how long, and how often?** \`peakPerHour\`, \`peakHours\`, \`peaksPerDay\`. Peak transactions are part of the daily totals, not extra. Default: leave them out (see below).
+4. **Does activity stay high for the rest of the day around the peak?** If so, \`peakDayTx\`: every transaction that day, the peak included. Default: leave it out.
+5. **Anything else they know:** seconds in flight, NIGHT UTXOs per wallet, the buffer, a fee-spike scenario. Default: leave them out.
+
+### The API
+
+\`GET ${SITE}/api/estimate\`, no auth, CORS open, cached 5 minutes. Every parameter is optional:
+
+| Parameter | Meaning | Default |
+|---|---|---|
+${apiParams.map((x) => `| \`${x.name}\` | ${x.meaning} | ${x.default} |`).join('\n')}
+
+**Default peak and small daily volumes.** The default peak, ${d.peakPerHour} tx/h for ${d.peakHours} h ${d.peaksPerDay === 1 ? 'once a day' : `${d.peaksPerDay} times a day`}, needs at least ${int(d.peakPerHour * d.peakHours * d.peaksPerDay)} transactions a day. When \`peakPerHour\` is left out and that default is more than the daily total, the API sets the peak to a third of the day's transactions: peakPerHour = daily total ÷ (3 × peakHours × max(peaksPerDay, 1)), e.g. 200 tx/day → ${scaledPeak(200, d.peakHours, d.peaksPerDay)}/h for ${d.peakHours} h. The response says so in \`notes\`, and \`pageUrl\` carries the value used. A \`peakPerHour\` you give is never changed; if the peaks then add up to more than the daily total, the API answers 422.
 
 Example (worked example 2 below): ${apiUrl(params, ex2)}
 
-The response has \`recommendedNight\`, \`sizedBy\`, \`constraints\`, \`dailyDustBurn\`, \`feePerTransaction\`, \`wallets\`, \`warnings\`, the inputs as interpreted, the parameters with their as-of block and date, \`modelVersion\`, and \`pageUrl\`, which opens the page with the same inputs. Invalid inputs return HTTP 400 (unreadable) or 422 (inconsistent peak inputs) with a message.
+The response has \`recommendedNight\`, \`sizedBy\`, \`constraints\`, \`dailyDustBurn\`, \`feePerTransaction\`, \`wallets\`, \`reservoir\`, \`warnings\`, \`notes\`, the \`inputs\` as interpreted, the \`parameters\` with their as-of block and date, \`modelVersion\`, and \`pageUrl\`, which opens the page with the same inputs. Unreadable inputs: HTTP 400 listing every problem. Inconsistent peak inputs: HTTP 422 with the reason.
 
-**The answer must include:**
+### What the answer must include
 
-- **The NIGHT to hold** (\`recommendedNight\`) and **what sized it** (\`sizedBy\`: daily burn, peak refill, peak size or peak day, with the ${d.bufferPct}% buffer on top), and the \`pageUrl\` link.
+- **The NIGHT to hold** (\`recommendedNight\`) and **what sized it** (\`sizedBy\`: daily burn, daily peaks, peak size or peak day, with the ${d.bufferPct}% buffer on top), and the \`pageUrl\` link. Mention any \`notes\` and \`warnings\`.
 - **Dollars**, only if the developer gives a NIGHT price or you have a current one: recommendedNight × price, with the price's date. Don't guess a price.
 - **Wallets × NIGHT UTXOs** (\`wallets.wallets\` × \`wallets.utxosPerWallet\`), equal-sized at \`wallets.nightPerUtxo\` NIGHT each. One transaction can be in flight per UTXO.
 - **Registration.** NIGHT generates DUST only once registered to a DUST address: cNIGHT on Cardano is registered with a Cardano transaction (stake key → DUST address); NIGHT on Midnight with a \`registerNightUtxosForDustGeneration\` transaction. See ${DOCS_DUST}.
@@ -88,6 +95,10 @@ The response has \`recommendedNight\`, \`sizedBy\`, \`constraints\`, \`dailyDust
 - **Splitting cNIGHT.** Registering cNIGHT moves the wallet's cNIGHT into one UTXO, so it supports one transaction in flight. For more, split it into equal UTXOs at an address with the registered stake key.
 - **Fee-spike headroom.** The price rises after every block more than half full, with no ceiling: sustained 75%-full blocks double it in about ${doubleMin} minutes. The reservoir absorbs short spikes; for a longer one, re-run with \`priceMultiple=2\` or \`5\` and say what that costs.
 - **Parameters can change.** Governance can change the DUST and fee parameters; quote the response's \`parameters.asOfBlock\` and \`asOfDate\`.
+
+## About this document
+
+The method behind ${SITE}/, generated at build time from the same parameters and model as the page and the API (${params.ledger}). Parameters as of **${asOf}**, read from mainnet's ledger parameters and refreshed daily. Governance can change any of them. Machine-readable: ${SITE}/params.json and ${SITE}/presets.json.
 
 ## Current parameters
 
@@ -164,7 +175,7 @@ Read ${SITE}/sizing.md first: its first section says what to ask the developer, 
 
 ## API
 
-- [GET /api/estimate](${SITE}/api/estimate?tx=call_typical:1000&tx=transfer_guaranteed:200&peakPerHour=300&peakHours=2): the estimate as JSON, same code as the page. Repeat \`tx=<type>:<per day>\`; optional peakPerHour, peakHours, peaksPerDay, peakDayTx, inflightSeconds, utxosPerWallet, bufferPct, priceMultiple, regime. No auth, CORS open.
+- [GET /api/estimate](${SITE}/api/estimate?tx=call_light:300&tx=shielded_transfer_2:200&peakPerHour=600&peakHours=3&peaksPerDay=1/14&peakDayTx=5000): the estimate as JSON, same code as the page. No auth, CORS open. Parameters (all optional): ${apiParameters(params).map((x) => `${x.name} (default ${x.default.replace(/`/g, '')})`).join('; ')}. The parameter table and what to ask first are in sizing.md.
 
 ## Docs
 

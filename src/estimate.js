@@ -17,7 +17,30 @@ export function defaults(params) {
     regime: params.scenarios.find((s) => s.current).id,
   };
 }
-const NUMERIC = ['peakPerHour', 'peakHours', 'peaksPerDay', 'peakDayTx', 'inflightSeconds', 'utxosPerWallet', 'bufferPct', 'priceMultiple'];
+export const NUMERIC = ['peakPerHour', 'peakHours', 'peaksPerDay', 'peakDayTx', 'inflightSeconds', 'utxosPerWallet', 'bufferPct', 'priceMultiple'];
+
+// The API's parameters, for the docs (sizing.md, llms.txt). Every query parameter
+// parseQuery reads is here; a test checks the two lists agree.
+export function apiParameters(params) {
+  const d = defaults(params);
+  return [
+    { name: 'tx', meaning: 'one transaction type and its count per day, `<type>:<per day>`; repeat for each type', default: d.tx.map((t) => `\`${t.presetId}:${t.perDay}\``).join(' + ') },
+    { name: 'peakPerHour', meaning: 'transactions per hour at the peak (part of the daily totals, not extra)', default: `${d.peakPerHour}, scaled down when that is more than the daily total (see below)` },
+    { name: 'peakHours', meaning: 'how long a peak lasts, hours', default: String(d.peakHours) },
+    { name: 'peaksPerDay', meaning: 'how often the peak comes; a fraction such as `1/7` for weekly', default: String(d.peaksPerDay) },
+    { name: 'peakDayTx', meaning: 'every transaction on a peak day, the peak included; only when activity stays high around the peak', default: 'none (peakPerHour × peakHours)' },
+    { name: 'inflightSeconds', meaning: 'seconds from building a transaction to its block', default: `${d.inflightSeconds} (mainnet p90 for contract calls; an upper bound)` },
+    { name: 'utxosPerWallet', meaning: 'NIGHT UTXOs per sponsoring wallet', default: String(d.utxosPerWallet) },
+    { name: 'bufferPct', meaning: 'safety buffer on top of the binding constraint, %', default: String(d.bufferPct) },
+    { name: 'priceMultiple', meaning: 'overall price as a multiple of the ledger minimum (fee-spike scenarios)', default: `${d.priceMultiple} (today's price)` },
+    { name: 'regime', meaning: `the resource the network is short on: ${params.scenarios.map((s) => `\`${s.id}\``).join(', ')}`, default: `\`${d.regime}\` (today's)` },
+  ];
+}
+
+// With no peakPerHour given, the page's default peak can be more than a small
+// app's whole day. Then the peak takes a third of the day's transactions:
+// peakPerHour = daily total / (3 x peakHours x max(peaksPerDay, 1)).
+export const scaledPeak = (total, peakHours, peaksPerDay) => (peakHours > 0 ? +(total / (3 * peakHours * Math.max(peaksPerDay, 1))).toPrecision(6) : 0);
 
 // "12", "0.5" or a fraction such as "1/14".
 const parseNumber = (s) => {
@@ -56,7 +79,15 @@ export function parseQuery(query, { params, presets }) {
     if (params.scenarios.some((s) => s.id === regime)) inputs.regime = regime;
     else errors.push(`regime=${regime}: one of ${params.scenarios.map((s) => s.id).join(', ')}`);
   }
-  return { inputs, errors };
+  const notes = [];
+  const total = inputs.tx.reduce((a, t) => a + t.perDay, 0);
+  if (query.get('peakPerHour') == null && !errors.length
+    && inputs.peakPerHour * inputs.peakHours * inputs.peaksPerDay > total * (1 + 1e-9)) {
+    const scaled = scaledPeak(total, inputs.peakHours, inputs.peaksPerDay);
+    notes.push(`peakPerHour wasn't given, and the default (${inputs.peakPerHour}/h × ${inputs.peakHours} h × ${+inputs.peaksPerDay.toPrecision(6)} a day) is more than the daily total (${+total.toPrecision(6)}), so the peak was set to a third of the day's transactions: ${scaled}/h.`);
+    inputs.peakPerHour = scaled;
+  }
+  return { inputs, errors, notes };
 }
 
 // The query string for a set of inputs, omitting values equal to the defaults.

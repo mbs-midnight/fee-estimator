@@ -39,7 +39,10 @@ GET https://night-fee-estimator.vercel.app/api/estimate?tx=call_light:300&tx=shi
 `tx=<type>:<per day>` repeats, one per transaction type (the ids in
 `src/presets.json`); `peakPerHour`, `peakHours`, `peaksPerDay` (a fraction such as
 `1/14` works), `peakDayTx`, `inflightSeconds`, `utxosPerWallet`, `bufferPct`,
-`priceMultiple` and `regime` are optional, with the page's defaults. The JSON has
+`priceMultiple` and `regime` are optional, with the page's defaults. If
+`peakPerHour` is left out and the default peak (300/h for 2 h) is more than the
+daily total, the API uses a third of the day's transactions as the peak and says
+so in `notes`. The JSON has
 the recommended NIGHT, what sized it, the daily DUST burn, the fee per
 transaction type, wallets × UTXOs, warnings, the inputs as interpreted, the
 parameters with their as-of block and date, the model version and a `pageUrl`

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import presetsData from './presets.json';
 import PARAMS from './params.json';
 import { HEARTBEAT_URL, banner as bannerFor, stampText, calibrationLine } from './status.js';
+import { switchHistory, fullBlockPhrase } from './copy.js';
 import {
   budget, feeDust, feeAnatomy, priceMultiplier, blocksToMultiply,
   DUST_CAP_PER_NIGHT, DUST_PER_NIGHT_PER_DAY, TIME_TO_CAP_S, SPECKS_PER_DUST, BLOCK_TIME_S,
@@ -18,8 +19,7 @@ const byId = Object.fromEntries(PRESETS.map((p) => [p.id, p]));
 const DIM_LABEL = { read: 'disk reads', compute: 'compute', block: 'block space', write: 'state writes' };
 const PLURAL = { read: true, write: true };
 // Switches between settled regimes since the upgrade.
-const SWITCHES = Math.max(0, PARAMS.regimes.filter((r) => r.settled).length - 1);
-const timesWord = (n) => (n === 1 ? 'once' : n === 2 ? 'twice' : `${n} times`);
+const SWITCH_HISTORY = switchHistory(PARAMS.regimes, 2);
 const fDay = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 const fDayRange = (a, b) => {
   const [da, ma] = fDay(a).split(' '), [db, mb] = fDay(b).split(' ');
@@ -243,7 +243,7 @@ export default function App() {
                       {r.since && <span className="pill-note">since {fDay(r.since)}</span>}</>
                   ) : (
                     <>What if {DIM_LABEL[r.dominant]} {PLURAL[r.dominant] ? 'are' : 'is'} the bottleneck?
-                      {r.periods?.length > 0 && <span className="pill-note">as on mainnet {r.periods.map((x) => (x.to ? fDayRange(x.from, x.to) : `since ${fDay(x.from)}`)).join(', ')}</span>}</>
+</>
                   )}
                 </button>
               ))}
@@ -251,16 +251,16 @@ export default function App() {
             <p className="muted" style={{ marginTop: 8 }}>
               Each fee weights four resources. Whichever one the network is filling is priced at {fmt(RATIO, 0)}&times; the
               others, so your fees move with everyone else&rsquo;s traffic, not just yours.{' '}
-              {SWITCHES > 0 ? <>Mainnet has switched {timesWord(SWITCHES)} already. </> : null}
+              {SWITCH_HISTORY && <>{SWITCH_HISTORY} </>}
               Traffic heavy in another resource could switch it again; the other options price each of those cases.
               {!CURRENT.settled && <> The factors are moving right now, so &ldquo;current&rdquo; uses the last day&rsquo;s median live factors.</>}
             </p>
             <p className="muted">
               The price is for one <em>full block</em>, not a minimum per transaction. A transaction pays for the fraction of a
               block it consumes. {regime.current ? 'Right now' : 'In this scenario'} {DIM_LABEL[regime.dominant]} cost{PLURAL[regime.dominant] ? '' : 's'} {fmt(regime.factors[regime.dominant] / Math.min(...Object.values(regime.factors)), 1)}&times; the cheapest
-              resources, so a full block of {DIM_LABEL[regime.dominant]} costs about {fmt(price * FACTORS[regime.dominant], 1)} DUST.
+              resources, so {fullBlockPhrase(regime.dominant)} about {fmt(price * FACTORS[regime.dominant], 1)} DUST.
               {byId.deploy && <> A contract deployment that writes {(byId.deploy.frac.bytes_written * 100).toFixed(0)}% of the block&rsquo;s write
-              budget costs {fmt(feeDust(byId.deploy.frac, price, FACTORS), 2)} DUST.</>}
+              budget costs {fmt(feeDust(byId.deploy.frac, price, FACTORS), 2)} DUST{regime.current ? '' : ` (${fmt(feeDust(byId.deploy.frac, price, CURRENT.factors), 2)} DUST under the current scenario)`}.</>}
             </p>
           </section>
 

@@ -9,7 +9,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "presets": "node scripts/derive_presets.mjs",
-    "test": "node --test src/model.test.mjs src/status.test.mjs scripts/refresh/lib.test.mjs",
+    "test": "node --test src/model.test.mjs src/status.test.mjs src/copy.test.mjs scripts/refresh/lib.test.mjs",
     "netparams": "node --env-file-if-exists=.env.mainnet scripts/netparams.mjs",
     "scan": "node --env-file-if-exists=.env.mainnet scripts/scan_mainnet.mjs",
     "preflight": "node --env-file-if-exists=.env.mainnet scripts/preflight.mjs",

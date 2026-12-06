@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  feeDust, priceMultiplier, blocksToMultiply, budget,
+  feeDust, priceMultiplier, blocksToMultiply, budget, checkPeak, PEAK_ERRORS,
   dustRates, SPECKS_PER_DUST,
 } from './model.js';
 
@@ -113,7 +113,7 @@ test('UTXO warnings: peak coverage vs one-fee hard limit', () => {
   assert.equal(heavyPeak.utxoTooSmall, false);
 
   // Hard limit: so many UTXOs that each reservoir is below one fee.
-  const tiny = budget({ ...base, rows: [{ frac: call.frac, txPerDay: 1 }], utxosPerWallet: 10000 });
+  const tiny = budget({ ...base, rows: [{ frac: call.frac, txPerDay: 1 }], peakTxPerHour: 0.5, utxosPerWallet: 10000 });
   assert.equal(tiny.utxoTooSmall, true);
 });
 
@@ -164,8 +164,29 @@ test('peaks are part of the daily total: off-peak burn and refill follow from it
   assert.equal(b.sizedBy, 'daily burn');
   assert.ok(Math.abs(b.refillHours - b.peakGapHours) < 1e-6);
   assert.equal(b.refillBeforeNextPeak, true);
-  assert.equal(b.peakExceedsDaily, false);
-  assert.equal(budget({ ...base, peakTxPerHour: 600 }).peakExceedsDaily, true, '1,200 peak tx in a 1,000 tx day');
+  assert.equal(b.valid, true);
+});
+
+test('peaks that add up to more than the daily total: an error, and no sizing', () => {
+  const call = presets.presets.find((p) => p.id === 'call_typical');
+  const base = { rows: [{ frac: call.frac, txPerDay: 1000 }], price: 10, factors: FACTORS, dust: params.dust, bufferPct: 25, nightUsd: 0.04,
+    peakTxPerHour: 300, peakHours: 2, inflightSeconds: 42, utxosPerWallet: 10, peaksPerDay: 1 };
+  // 300 x 2 x 1 = 600 <= 1,000: fine. Exactly the daily total is still fine.
+  assert.equal(budget(base).valid, true);
+  assert.equal(budget({ ...base, peakTxPerHour: 500 }).valid, true, '500 x 2 = 1,000');
+  // Each input alone can push it over: rate, length, repeats.
+  for (const over of [{ peakTxPerHour: 600 }, { peakHours: 4 }, { peaksPerDay: 2 }]) {
+    const b = budget({ ...base, ...over });
+    assert.equal(b.valid, false, JSON.stringify(over));
+    assert.equal(b.error.message, 'Your peaks add up to more transactions than your daily total.');
+    assert.equal(b.nightRecommended, undefined, 'no sizing from inconsistent inputs');
+    assert.equal(b.sizedBy, undefined);
+    assert.equal(b.peakTxPerDay, 1200);
+  }
+  assert.equal(checkPeak({ txPerDay: 1000, peakTxPerHour: 1, peakHours: 5, peaksPerDay: 5 }).message, PEAK_ERRORS.peaksExceedDay);
+  assert.equal(checkPeak({ txPerDay: 1000, peakTxPerHour: 0, peakHours: 2, peaksPerDay: 1 }), null);
+  // No transactions at all and any peak: inconsistent.
+  assert.equal(budget({ ...base, rows: [{ frac: call.frac, txPerDay: 0 }] }).valid, false);
 });
 
 test('the recommended NIGHT never triggers its own refill or reservoir warnings', () => {
@@ -201,13 +222,10 @@ test('sizing: with the peak inside the daily total, the equilibrium is always en
   // Everything in one 1-hour peak: still the equilibrium.
   const one = budget({ ...base, peakTxPerHour: 1000, peakHours: 1, peaksPerDay: 1 });
   assert.equal(one.sizedBy, 'daily burn');
-  // Inconsistent input (peak volume above the daily total) is flagged, and then
-  // the peak can size the holding.
-  const over = budget({ ...base, peakTxPerHour: 20000, peakHours: 2, peaksPerDay: 1 });
-  assert.equal(over.peakExceedsDaily, true);
-  assert.notEqual(over.sizedBy, 'daily burn');
-  assert.ok(over.burstHoursCovered >= 2 * (1 - 1e-9));
-  assert.equal(over.refillBeforeNextPeak, true);
+  // The whole day as one constant peak is consistent too.
+  const flat = budget({ ...base, peakTxPerHour: 1000 / 24, peakHours: 24, peaksPerDay: 1 });
+  assert.equal(flat.valid, true);
+  assert.equal(flat.sizedBy, 'daily burn');
 });
 
 test('in-flight default comes from the mainnet p90 for contract calls', () => {

@@ -87,6 +87,19 @@ export function blocksToMultiply(factor, fullness, a = PRICE_ADJUSTMENT_A) {
 
 // ---- budget -----------------------------------------------------------------------
 // rows: [{ frac, txPerDay }]
+// Peak inputs describe how the daily total bunches up, so they can't add up to
+// more than it. Returns null when consistent, else { code, message }.
+export const PEAK_ERRORS = {
+  peaksExceedDaily: 'Your peaks add up to more transactions than your daily total.',
+  peaksExceedDay: 'Your peaks last more than 24 hours a day.',
+};
+export function checkPeak({ txPerDay, peakTxPerHour, peakHours, peaksPerDay }) {
+  const hours = Math.max(peakHours, 0) * Math.max(peaksPerDay, 0);
+  if (hours > 24 * (1 + 1e-9)) return { code: 'peaksExceedDay', message: PEAK_ERRORS.peaksExceedDay };
+  if (Math.max(peakTxPerHour, 0) * hours > txPerDay * (1 + 1e-9)) return { code: 'peaksExceedDaily', message: PEAK_ERRORS.peaksExceedDaily };
+  return null;
+}
+
 export function budget({ rows, price, factors, dust, bufferPct, nightUsd, peakTxPerHour, peakHours, inflightSeconds, utxosPerWallet = 1, peaksPerDay = 1 }) {
   const { capPerNight: DUST_CAP_PER_NIGHT, perNightPerDay: DUST_PER_NIGHT_PER_DAY } = dustRates(dust);
   const priced = rows.map((r) => {
@@ -99,6 +112,9 @@ export function budget({ rows, price, factors, dust, bufferPct, nightUsd, peakTx
   // The most expensive transaction the mix actually sends: a UTXO that can't hold
   // it when full can never pay it, whatever the average.
   const maxFee = priced.filter((r) => r.txPerDay > 0).reduce((m, r) => Math.max(m, r.fee), 0);
+  // Inconsistent peak inputs: no sizing at all, rather than a number built on them.
+  const peakError = checkPeak({ txPerDay, peakTxPerHour, peakHours, peaksPerDay });
+  if (peakError) return { valid: false, error: peakError, txPerDay, peakTxPerDay: Math.max(peakTxPerHour, 0) * Math.max(peakHours, 0) * Math.max(peaksPerDay, 0) };
 
   // ---- sizing ----------------------------------------------------------------
   // The peak is PART OF the daily total: rows' txPerDay already include the peak
@@ -110,7 +126,6 @@ export function budget({ rows, price, factors, dust, bufferPct, nightUsd, peakTx
   const offPeakHours = 24 - peakHoursPerDay;
   const peakBurnPerHour = peakTxPerHour * avgFee;
   const peakTxPerDay = peakTxPerHour * peakHoursPerDay;
-  const peakExceedsDaily = peakTxPerDay > txPerDay * (1 + 1e-9) || (peakHoursPerDay >= 24 && peaks > 0);
   const offPeakBurnPerHour = offPeakHours > 0 ? Math.max(0, dailyBurn - peakBurnPerHour * peakHoursPerDay) / offPeakHours : 0;
   // Gap between the end of one peak and the start of the next.
   const peakGapHours = peaks > 0 ? 24 / peaks - peakHours : Infinity;
@@ -126,8 +141,8 @@ export function budget({ rows, price, factors, dust, bufferPct, nightUsd, peakTx
   //       N >= (peakBurn x peakHours + gap x offPeakBurn) / (genPerNightPerHour x (gap + peakHours)).
   //     With evenly spaced peaks this equals the daily equilibrium exactly: each
   //     peak-to-peak cycle burns 1/peaks of the day, and generation over a cycle
-  //     matches it. It binds only for inconsistent inputs (peak volume above the
-  //     daily total, where off-peak burn is clamped at 0).
+  //     matches it. It could bind only for inconsistent inputs, which checkPeak()
+  //     now refuses before this point; it stays as a guard.
   const nightForRefill = peaks > 0 && peakHours > 0 && peakBurnPerHour > 0
     ? (peakGapHours > 0
       ? (peakBurnPerHour * peakHours + peakGapHours * offPeakBurnPerHour) / (genPerNightPerHour * (peakGapHours + peakHours))
@@ -136,7 +151,7 @@ export function budget({ rows, price, factors, dust, bufferPct, nightUsd, peakTx
   //  3. peak size: a full reservoir must last the whole peak,
   //       N x cap >= (peakBurn - N x genPerNightPerHour) x peakHours.
   //     A full reservoir holds about 7 days of generation, so this binds only if
-  //     one peak burns several times the whole daily total (inconsistent input).
+  //     one peak burns several times the whole daily total, which checkPeak() refuses.
   const nightForReservoir = peakHours > 0 && peakBurnPerHour > 0
     ? peakBurnPerHour * peakHours / (DUST_CAP_PER_NIGHT + genPerNightPerHour * peakHours)
     : 0;
@@ -154,8 +169,7 @@ export function budget({ rows, price, factors, dust, bufferPct, nightUsd, peakTx
   const peakDrain = netDrainPerHour * peakHours;
   const nightForPeak = peakDrain > 0 ? peakDrain / DUST_CAP_PER_NIGHT : 0; // NIGHT of reservoir the peak uses
   // Refill after a peak, from generation minus the off-peak burn. With the
-  // sizing above this is always possible for valid inputs; the guard stays for
-  // inconsistent ones.
+  // sizing above this is always possible; the guard stays.
   const surplusPerDay = dailyGeneration - dailyBurn;
   const refillPerHour = generationPerHour - offPeakBurnPerHour;
   const noSurplus = peakDrain > 0 && refillPerHour <= 0;
@@ -200,7 +214,7 @@ export function budget({ rows, price, factors, dust, bufferPct, nightUsd, peakTx
     nightEquilibrium, nightRecommended, reservoirDust, dailyGeneration,
     surplusPerDay, noSurplus, peakGapHours, refillBeforeNextPeak, refillPerHour,
     sizedBy, nightForBurn, nightForRefill, nightForReservoir,
-    peakTxPerDay, peakExceedsDaily, offPeakBurnPerHour, peakHoursPerDay,
+    valid: true, peakTxPerDay, offPeakBurnPerHour, peakHoursPerDay,
     runwayDaysNoGeneration: dailyBurn > 0 ? reservoirDust / dailyBurn : Infinity,
     peakBurnPerHour, generationPerHour, netDrainPerHour, burstHoursCovered, nightForPeak, peakDrain, refillHours,
     concurrent, utxos, walletsNeeded, totalUtxos, nightPerWallet, nightPerUtxo,

@@ -146,3 +146,22 @@ details.how p { max-width: 72ch; line-height: 1.6; }
 .price-live:disabled { opacity: .6; cursor: progress; }
 .price-error { color: var(--warn); }
 .sized-by { font-family: var(--mono); font-size: .72rem; color: var(--ink-3); margin: 2px 0 6px; }
+
+/* ---- peak panel (2026-12): peak inputs on one row, validation, greyed results ---- */
+.three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 16px; }
+@media (max-width: 600px) { .three, .two { grid-template-columns: minmax(0, 1fr); } }
+.three.invalid input { border-color: var(--warn); outline-color: var(--warn); }
+.field-error { margin: -4px 0 12px; font-size: .82rem; color: var(--warn); background: var(--warn-soft); border: 1px solid var(--warn); border-radius: 6px; padding: 6px 10px; }
+.sticky.stale .hero, .sticky.stale .panel { opacity: .45; filter: grayscale(1); pointer-events: none; }
+.sticky.stale .hero .usd { pointer-events: auto; }
+.stale-note { margin: 0 0 10px; font-size: .82rem; color: var(--warn); }
+.stat.usd .usd-price { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: .74rem; color: var(--ink-3); }
+.stat.usd .usd-price input { width: 92px; }
+.stat.usd .price-live { margin-top: 6px; }
+.stat.usd { grid-column: 1 / -1; display: grid; grid-template-columns: auto 1fr; gap: 2px 18px; align-items: center; }
+.stat.usd .k, .stat.usd .s { grid-column: 1 / -1; }
+.stat.usd .v { grid-row: 2; }
+.stat.usd .price-controls { grid-row: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; justify-content: flex-end; }
+.stat.usd .usd-price { margin-top: 0; white-space: nowrap; }
+.stat.usd .price-live { margin-top: 0; }
+.hero .stats > .stat:last-child { grid-column: 1 / -1; }

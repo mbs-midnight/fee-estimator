@@ -40,6 +40,9 @@ export function indexerLabel() {
 // issue tracker are told. Anything else is unclassified.
 export class SourceUnavailable extends Error { constructor(m) { super(m); this.name = 'SourceUnavailable'; this.failureClass = 'source_unavailable'; } }
 export class SchemaMismatch extends Error { constructor(m) { super(m); this.name = 'SchemaMismatch'; this.failureClass = 'schema_mismatch'; } }
+// The server answered with GraphQL errors and no data (a bad argument, a limit):
+// deterministic, so not retried, and not a source outage. Unclassified.
+export class QueryRejected extends Error { constructor(m) { super(m); this.name = 'QueryRejected'; this.failureClass = null; } }
 export class UpgradeDetected extends Error { constructor(m) { super(m); this.name = 'UpgradeDetected'; this.failureClass = 'upgrade_detected'; } }
 
 // Request accounting, so a run can report how much indexer quota it used.
@@ -84,12 +87,12 @@ export async function gql(query, { tries = 8, baseMs = 1000, maxMs = 60000 } = {
       if (j.errors) {
         const msg = JSON.stringify(j.errors).slice(0, 300);
         if (SCHEMA_ERROR.test(msg)) throw new SchemaMismatch(`GraphQL validation: ${msg}`);
-        if (!j.data) throw new Error(msg);
+        if (!j.data) throw new QueryRejected(`GraphQL error: ${msg}`);
         console.error('graphql partial errors:', msg.slice(0, 200));
       }
       return j.data;
     } catch (e) {
-      if (e instanceof SourceUnavailable || e instanceof SchemaMismatch) throw e;
+      if (e instanceof SourceUnavailable || e instanceof SchemaMismatch || e instanceof QueryRejected) throw e;
       last = e;
       if (a < tries - 1) {
         stats.retries++;

@@ -4,13 +4,16 @@ How much NIGHT does a DApp have to hold to sponsor its users' DUST fees
 indefinitely? This is the third version of the estimator, recalibrated on
 ledger-9 mainnet.
 
+**Live:** https://night-fee-estimator.vercel.app
+(night-estimator.vercel.app and dust-fee-estimator.vercel.app redirect here).
+
 > **Version stamp.** Ledger 9 (9.1.0.x), decoded with `@midnightntwrk/ledger-v9`
 > 1.0.2. Parameters as of mainnet block 3,758,107 (5 December 2026): price at
 > `min_block_price` (10); factors at the `cost_dimension_min_ratio` clamp, write
 > dominant since 22 November 2026. Governance can change any of these
 > parameters. `data/mainnet_params.json` has the full dump.
 
-Predecessors: v1 (night-estimator.vercel.app, superseded), and the September
+Predecessors: v1 (May 2026, github.com/mbs-midnight/night-estimator, archived), and the September
 Compact benchmarks and indexer probe.
 
 ## Run
@@ -263,7 +266,7 @@ Nothing in this section feeds the page.
 
 ### v1 vs v3 (September 2026)
 
-| | v1 (night-estimator.vercel.app) | v3 (this) |
+| | v1 (May 2026, mbs-midnight/night-estimator) | v3 (this) |
 |---|---|---|
 | Fee model | two tiers, 0.30 / ~0.67 DUST, +0.004 per write | the ledger's own formula on measured five-dimension costs |
 | Calibration | 5 explorer readings, preprod | 41,731 ledger-9 mainnet transactions costed with `Transaction.cost(params)` and compared with the fee each was charged |

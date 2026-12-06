@@ -7,7 +7,7 @@ import { budget, feeDust, dustRates } from './model.js';
 export const SITE = 'https://night-fee-estimator.vercel.app';
 export const MODEL_VERSION = '3.1.0'; // bump when budget()'s method changes
 // Bump when the API's field or parameter names change. 2: every numeric name says
-// its unit (Night, Dust, Tx, Seconds, Hours, Pct, Count...).
+// its unit (Night, Dust, Tx, Seconds, Hours, Days, Pct, Count, PerFullBlock...).
 export const API_VERSION = '2';
 
 // The page's defaults. inflightSeconds and priceMultiple depend on params.
@@ -168,7 +168,7 @@ export function estimate(inputs, { params, presets }) {
     inputs: { ...inputs, tx: inputs.tx.map((t) => ({ ...t, label: by[t.presetId].label })) },
     parameters: {
       asOfBlock: params.height, asOfDate: params.timestamp, network: params.network, ledger: params.ledger,
-      overallPriceDust: params.overallPrice, minBlockPriceDust: params.minBlockPrice, priceUsedDust: input.price,
+      overallPriceDustPerFullBlock: params.overallPrice, minBlockPriceDustPerFullBlock: params.minBlockPrice, priceUsedDustPerFullBlock: input.price,
       regime: inputs.regime, factors: scenario.factors,
       dust: { dustCapPerNight: capPerNight, dustPerNightPerDay: perNightPerDay, timeToCapSeconds: timeToCapS },
       blockTimeSeconds: params.blockTimeS,
@@ -198,7 +198,7 @@ export function estimate(inputs, { params, presets }) {
     },
     reservoir: {
       fullDust: r(b.reservoirDust, 2), usedByWorstStretchDust: r(b.peakDrain, 2),
-      refillHours: r(b.refillHours, 2), runwayHoursWithoutGeneration: r(b.runwayDaysNoGeneration * 24, 1),
+      refillHours: r(b.refillHours, 2), runwayDaysWithoutGeneration: r(b.runwayDaysNoGeneration, 2),
     },
     warnings: warnings(b, inputs),
     ...base,

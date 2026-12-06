@@ -44,7 +44,7 @@ The old names `peakPerHour`, `peaksPerDay` and `utxosPerWallet` are still read. 
 `peakTxPerHour` is left out and the default peak (300/h for 2 h) is more than the
 daily total, the API uses a third of the day's transactions as the peak and says
 so in `notes`. Every numeric field's name says its unit (`…Night`, `…Dust`,
-`…Tx`, `…Seconds`, `…Hours`, `…Pct`, `…Count`); sizing.md has the full field
+`…Tx`, `…Seconds`, `…Hours`, `…Days`, `…Pct`, `…Count`, `…PerFullBlock`); sizing.md has the full field
 table. The JSON has
 the recommended NIGHT, what sized it, the daily DUST burn, the fee per
 transaction type, wallets × UTXOs, warnings, the inputs as interpreted, the
@@ -317,9 +317,11 @@ mainnet: proving time, in-flight concurrency and coin selection on Wallet SDK
   `feePerTransaction[].perDay` and `inputs.tx[].perDay` → `txPerDay`;
   `wallets.inFlightAtPeak`, `wallets`, `utxosPerWallet`, `totalUtxos` →
   `txInFlightAtPeak`, `walletCount`, `utxoCountPerWallet`, `utxoCount`;
-  `reservoir.runwayDaysWithoutGeneration` → `runwayHoursWithoutGeneration` (now in
-  hours); `parameters.overallPrice`, `minBlockPrice`, `priceUsed` →
-  `overallPriceDust`, `minBlockPriceDust`, `priceUsedDust`;
+  `parameters.overallPrice`, `minBlockPrice`, `priceUsed` →
+  `overallPriceDustPerFullBlock`, `minBlockPriceDustPerFullBlock`,
+  `priceUsedDustPerFullBlock` (a transaction pays the price × the fraction of a
+  block it uses); `reservoir.runwayDaysWithoutGeneration` keeps its name and unit
+  (days);
   `parameters.dust.capPerNight`, `generationPerNightPerDay` → `dustCapPerNight`,
   `dustPerNightPerDay`. Query parameters `peakPerHour`, `peaksPerDay`,
   `utxosPerWallet` → `peakTxPerHour`, `peakCountPerDay`, `utxoCountPerWallet`; the

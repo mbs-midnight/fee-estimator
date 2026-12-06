@@ -28,8 +28,10 @@ const peaksText = (k) => (k >= 1 ? `${k} peak${k === 1 ? '' : 's'} per day` : `1
 // Every field /api/estimate can return, with its unit. Numeric names carry their
 // unit (Night, Dust, Speck, Tx, Seconds, Hours, Pct, Usd or Count); the few
 // unitless numbers say so. A test walks real responses and checks each field is here.
-export function responseFields() {
+export function responseFields(params, presets) {
   const unitless = 'none (a multiplier)';
+  const current = params.scenarios.find((s) => s.current).factors;
+  const typicalCallFee = feeDust(presets.presets.find((p) => p.id === 'call_typical').frac, params.overallPrice, current);
   return [
     ['ok', 'true/false', 'false when the inputs are readable but inconsistent (HTTP 422)'],
     ['recommendedNight', 'NIGHT', 'the NIGHT to hold: `constraints.nightLargestConstraint` × (1 + `bufferPct`/100)'],
@@ -60,7 +62,7 @@ export function responseFields() {
     ['reservoir.fullDust', 'DUST', 'DUST held when every UTXO is full'],
     ['reservoir.usedByWorstStretchDust', 'DUST', 'DUST the worst stretch of the cycle uses beyond what it generates'],
     ['reservoir.refillHours', 'hours', 'hours to refill after the peak'],
-    ['reservoir.runwayHoursWithoutGeneration', 'hours', 'hours the full reservoir lasts at the average burn if generation stopped'],
+    ['reservoir.runwayDaysWithoutGeneration', 'days', 'days the full reservoir lasts at the average burn if generation stopped'],
     ['warnings[].code', 'text', '`deficit`, `noSurplus`, `noRefillBeforeNextPeak`, `reservoirRunsOut`, `utxoTooSmall` or `utxoPeakAtRisk`'],
     ['warnings[].message', 'text', 'the same warning as a sentence'],
     ['notes[]', 'text', 'what the API assumed, such as a scaled default peak'],
@@ -80,9 +82,9 @@ export function responseFields() {
     ['parameters.asOfDate', 'ISO 8601', "that block's time"],
     ['parameters.network', 'text', '`mainnet`'],
     ['parameters.ledger', 'text', 'ledger version'],
-    ['parameters.overallPriceDust', 'DUST', "the ledger's overall price: the fee of a transaction that uses one whole block in its binding dimension, before factors (day median)"],
-    ['parameters.minBlockPriceDust', 'DUST', 'its floor (`min_block_price`)'],
-    ['parameters.priceUsedDust', 'DUST', 'the overall price this estimate used: `minBlockPriceDust` × `priceMultiple`'],
+    ['parameters.overallPriceDustPerFullBlock', 'DUST per full block', `the ledger's overall price (day median): a transaction pays this price × the fraction of a block it uses; a typical contract call pays about ${num(typicalCallFee, 2)} DUST`],
+    ['parameters.minBlockPriceDustPerFullBlock', 'DUST per full block', 'its floor (`min_block_price`)'],
+    ['parameters.priceUsedDustPerFullBlock', 'DUST per full block', 'the overall price this estimate used: `minBlockPriceDustPerFullBlock` × `priceMultiple`'],
     ['parameters.regime', 'text', 'the regime used'],
     ...['read', 'compute', 'block', 'write'].map((k) => [`parameters.factors.${k}`, unitless, `fee factor for ${k === 'block' ? 'block space' : k === 'write' ? 'bytes written and churned' : `${k} time`}`]),
     ['parameters.dust.dustCapPerNight', 'DUST per NIGHT', 'DUST capacity of one NIGHT'],
@@ -165,11 +167,11 @@ Unreadable inputs: HTTP 400 listing every problem. Inconsistent peak inputs: HTT
 
 ### Response fields
 
-Every numeric field's name says its unit: \`night…\`/\`…Night\` is NIGHT to hold, \`…Dust\` is DUST, \`…Tx\` transactions, \`…Seconds\`, \`…Hours\`, \`…Pct\`, \`…Count\`. \`constraints.nightForDailyBurn\` is the NIGHT needed for the daily burn, not the burn itself (that is \`dailyDustBurn\`).
+Every numeric field's name says its unit: \`night…\`/\`…Night\` is NIGHT to hold, \`…Dust\` is DUST, \`…Tx\` transactions, \`…Seconds\`, \`…Hours\`, \`…Days\`, \`…Pct\`, \`…Count\`, \`…PerFullBlock\` a price per full block. \`constraints.nightForDailyBurn\` is the NIGHT needed for the daily burn, not the burn itself (that is \`dailyDustBurn\`).
 
 | Field | Unit | Meaning |
 |---|---|---|
-${responseFields().map(([f, u, m]) => `| \`${f}\` | ${u} | ${m} |`).join('\n')}
+${responseFields(params, presets).map(([f, u, m]) => `| \`${f}\` | ${u} | ${m} |`).join('\n')}
 
 ### What the answer must include
 

@@ -11,7 +11,10 @@ const params = JSON.parse(readFileSync(new URL('./params.json', import.meta.url)
 const presets = JSON.parse(readFileSync(new URL('./presets.json', import.meta.url), 'utf8'));
 const md = sizingMarkdown(params, presets);
 
-const UNIT_TOKENS = ['night', 'dust', 'speck', 'tx', 'seconds', 'hours', 'pct', 'usd', 'count'];
+const UNIT_TOKENS = ['night', 'dust', 'speck', 'tx', 'seconds', 'hours', 'days', 'pct', 'usd', 'count'];
+// Multi-word units, matched in the field's own name.
+const UNIT_PATTERNS = [/PerFullBlock$/];
+const hasUnit = (p) => { const name = p.split('.').pop().replace(/\[\]$/, ''); return words(name).some((w) => UNIT_TOKENS.includes(w)) || UNIT_PATTERNS.some((re) => re.test(name)); };
 // Numbers that have no unit, by path; each says so in sizing.md's table.
 const UNITLESS = new Set([
   'inputs.priceMultiple', // a multiple of the ledger's minimum price
@@ -49,19 +52,21 @@ test('the sample responses cover 200, 422 and 400, with warnings and notes', () 
 test('every numeric response field names its unit', () => {
   const numeric = [...new Map(all.filter(([, v]) => typeof v === 'number').map(([p]) => [p, p])).keys()];
   assert.ok(numeric.length > 40, `walked ${numeric.length} numeric fields`);
-  const bad = numeric.filter((p) => !UNITLESS.has(p) && !words(p.split('.').pop()).some((w) => UNIT_TOKENS.includes(w)));
+  const bad = numeric.filter((p) => !UNITLESS.has(p) && !hasUnit(p));
   assert.deepEqual(bad, [], `numeric fields without a unit (${UNIT_TOKENS.join(', ')}) in their name`);
   // peakDayTx is null unless given; its name is checked all the same.
   for (const p of all.filter(([, v]) => v === null).map(([p]) => p)) {
-    assert.ok(words(p.split('.').pop()).some((w) => UNIT_TOKENS.includes(w)), p);
+    assert.ok(hasUnit(p), p);
   }
 });
 
 test('the walker would catch a unitless name', () => {
   const bad = leaves({ constraints: { dailyBurn: 1, nightForDailyBurn: 1 }, wallets: { wallets: 2 } })
-    .filter(([p, v]) => typeof v === 'number' && !words(p.split('.').pop()).some((w) => UNIT_TOKENS.includes(w)))
+    .filter(([p, v]) => typeof v === 'number' && !hasUnit(p))
     .map(([p]) => p);
   assert.deepEqual(bad, ['constraints.dailyBurn', 'wallets.wallets']);
+  assert.ok(hasUnit('parameters.overallPriceDustPerFullBlock') && hasUnit('reservoir.runwayDaysWithoutGeneration'));
+  assert.ok(!hasUnit('parameters.overallPrice') && !hasUnit('reservoir.runway'));
 });
 
 test('sizing.md documents every response field by its current name, and no others', () => {
@@ -71,7 +76,7 @@ test('sizing.md documents every response field by its current name, and no other
   for (const p of seen) assert.ok(documented.has(p), `sizing.md documents ${p}`);
   // Nothing stale: every documented field appears in a response (commit only on the live site).
   for (const p of documented) assert.ok(seen.has(p) || p === 'commit', `${p} is still returned`);
-  assert.deepEqual([...documented].sort(), responseFields().map(([f]) => f).sort());
+  assert.deepEqual([...documented].sort(), responseFields(params, presets).map(([f]) => f).sort());
   for (const p of UNITLESS) assert.match(table, new RegExp(`\\| \`${p.replace(/[.[\]]/g, '\\$&')}\` \\| none`), `${p} is documented as unitless`);
 });
 

@@ -1,0 +1,32 @@
+{
+  "checkedAt": "2026-12-06T16:31:16.902Z",
+  "mode": "daily",
+  "status": "ok",
+  "detail": null,
+  "lastOkAt": "2026-12-06T16:31:16.902Z",
+  "lastOkTip": {
+    "height": 3768282,
+    "time": "2026-12-06T16:31:00.000Z",
+    "protocolVersion": 2001100
+  },
+  "failingSince": null,
+  "dataAsOf": {
+    "height": 3767537,
+    "time": "2026-12-06T15:16:30.000Z"
+  },
+  "live": {
+    "medianPrice": 10,
+    "maxPrice": 10,
+    "dominant": "write",
+    "settledState": "settled"
+  },
+  "changed": false,
+  "reminder": null,
+  "requests": {
+    "daily": 6,
+    "scan": 0,
+    "total": 6,
+    "retries": 0
+  },
+  "runUrl": "https://github.com/mbs-midnight/fee-estimator/actions/runs/47673508889"
+}

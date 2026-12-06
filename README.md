@@ -25,7 +25,32 @@ npm run dev        # http://localhost:5173
 npm run build      # dist/ for Vercel or any static host
 ```
 
-## For AI assistants and crawlers
+## For AI assistants
+
+Start at [`/sizing.md`](https://night-fee-estimator.vercel.app/sizing.md): its
+first section says what to ask the developer, the defaults to use, the API call to
+make and what the answer must include. Then call the API, which runs the same code
+as the page:
+
+```
+GET https://night-fee-estimator.vercel.app/api/estimate?tx=call_light:300&tx=shielded_transfer_2:200&peakPerHour=600&peakHours=3&peaksPerDay=1/14&peakDayTx=5000
+```
+
+`tx=<type>:<per day>` repeats, one per transaction type (the ids in
+`src/presets.json`); `peakPerHour`, `peakHours`, `peaksPerDay` (a fraction such as
+`1/14` works), `peakDayTx`, `inflightSeconds`, `utxosPerWallet`, `bufferPct`,
+`priceMultiple` and `regime` are optional, with the page's defaults. The JSON has
+the recommended NIGHT, what sized it, the daily DUST burn, the fee per
+transaction type, wallets × UTXOs, warnings, the inputs as interpreted, the
+parameters with their as-of block and date, the model version and a `pageUrl`
+that opens the page with the same inputs. No auth, CORS open, cached 5 minutes.
+`api/estimate.js` imports `src/estimate.js`, `src/model.js` and the two JSON
+files; a test checks the API against `budget()` over 1,000+ inputs.
+
+The page reads and writes the same parameters in its own URL, so any state of
+it is a shareable link.
+
+## For crawlers
 
 The build (`npm run build`) pre-renders the page's first frame into
 `index.html`, so a fetcher that doesn't run JavaScript sees the explainer, the

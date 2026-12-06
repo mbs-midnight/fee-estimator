@@ -1,45 +1,37 @@
 // sizing.js -- the sizing method as plain markdown (/sizing.md) and the /llms.txt
 // index, generated at build time from params.json, presets.json and model.js, so
 // the text, the formulas' constants and the worked example can't drift from the page.
-import { budget, feeDust, dustRates } from './model.js';
+import { budget, feeDust, dustRates, blocksToMultiply } from './model.js';
 
-export const SITE = 'https://night-fee-estimator.vercel.app';
+import { SITE, defaults, toQuery, budgetInput, estimate } from './estimate.js';
+export { SITE };
 
-// Worked examples. The first is the page's default inputs (sized by daily burn);
-// the second has a busy day around an infrequent peak (sized by the peak day).
+const DOCS_DUST = 'https://docs.midnight.network/guides/manage-dust';
+
+// Worked examples, as API inputs (only what differs from the defaults). The first
+// is the page's defaults (sized by daily burn); the second has a busy day around
+// an infrequent peak (sized by the peak day).
 export const EXAMPLES = [
-  {
-    id: 'steady', title: 'Example 1: steady daily load',
-    rows: [{ presetId: 'call_typical', txPerDay: 1000 }, { presetId: 'transfer_guaranteed', txPerDay: 200 }],
-    bufferPct: 25, peakTxPerHour: 300, peakHours: 2, peaksPerDay: 1, peakDayTx: null, utxosPerWallet: 10,
-  },
+  { id: 'steady', title: 'Example 1: steady daily load', inputs: {} },
   {
     id: 'peak-day', title: 'Example 2: a busy day every two weeks',
-    rows: [{ presetId: 'call_light', txPerDay: 300 }, { presetId: 'shielded_transfer_2', txPerDay: 200 }],
-    bufferPct: 25, peakTxPerHour: 600, peakHours: 3, peaksPerDay: 1 / 14, peakDayTx: 5000, utxosPerWallet: 10,
+    inputs: {
+      tx: [{ presetId: 'call_light', perDay: 300 }, { presetId: 'shielded_transfer_2', perDay: 200 }],
+      peakPerHour: 600, peakHours: 3, peaksPerDay: 1 / 14, peakDayTx: 5000,
+    },
   },
 ];
-export const EXAMPLE = EXAMPLES[0];
+export const exampleInputs = (params, ex) => ({ ...defaults(params), ...ex.inputs });
+export const apiUrl = (params, inputs) => { const q = toQuery(inputs, params); return `${SITE}/api/estimate${q ? `?${q}` : ''}`; };
 const peaksText = (k) => (k >= 1 ? `${k} peak${k === 1 ? '' : 's'} per day` : `1 peak every ${+(1 / k).toFixed(2)} days`);
 
 const fDate = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 export const num = (n, d = 2) => (Number.isFinite(n) ? n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '∞');
 const int = (n) => n.toLocaleString('en-US');
 
-export function exampleInputs(params, presets, ex = EXAMPLE) {
-  const by = Object.fromEntries(presets.presets.map((p) => [p.id, p]));
-  const current = params.scenarios.find((s) => s.current);
-  return {
-    rows: ex.rows.map((r) => ({ ...r, frac: by[r.presetId].frac, label: by[r.presetId].label })),
-    price: params.overallPrice, factors: current.factors, dust: params.dust,
-    bufferPct: ex.bufferPct, nightUsd: 0, peakTxPerHour: ex.peakTxPerHour, peakHours: ex.peakHours,
-    peaksPerDay: ex.peaksPerDay, peakDayTx: ex.peakDayTx, inflightSeconds: params.inflightProxy?.p90S ?? 30, utxosPerWallet: ex.utxosPerWallet,
-  };
-}
-
-// The example's outputs, in the order and format sizing.md prints them. The test
-// recomputes budget() and checks every row.
-export function exampleOutputs(b) {
+// An example's outputs, in the order and format sizing.md prints them. The tests
+// compare every row with budget() and with /api/estimate's response.
+export function exampleOutputs(b, bufferPct) {
   return [
     ['Transactions per day', num(b.txPerDay, 0), 'tx/day'],
     ['Average fee', num(b.avgFee, 4), 'DUST'],
@@ -49,7 +41,7 @@ export function exampleOutputs(b) {
     ['3. Reservoir lasts the peak', num(b.nightForReservoir, 2), 'NIGHT'],
     ['4. Reservoir lasts the peak day', num(b.nightForPeakDay, 2), 'NIGHT'],
     ['Largest of 1–4', num(b.nightUnbuffered, 2), `NIGHT (sized by: ${b.sizedBy})`],
-    ['**Recommended holding**', `**${num(b.nightRecommended, 2)}**`, `NIGHT (largest × ${1 + b.bufferPct / 100})`],
+    ['**Recommended holding**', `**${num(b.nightRecommended, 2)}**`, `NIGHT (largest × ${1 + bufferPct / 100})`],
     ['Full reservoir', num(b.reservoirDust, 2), 'DUST'],
     ['Transactions in flight at peak', num(b.concurrent, 0), 'tx'],
     ['Wallets', num(b.walletsNeeded, 0), `(${b.utxos} NIGHT UTXOs each)`],
@@ -60,14 +52,42 @@ export function exampleOutputs(b) {
 
 export function sizingMarkdown(params, presets) {
   const { capPerNight, perNightPerDay, timeToCapS } = dustRates(params.dust);
+  const d = defaults(params), ctx = { params, presets };
+  const ex2 = exampleInputs(params, EXAMPLES[1]);
+  const doubleMin = Math.round(blocksToMultiply(2, 0.75, params.priceAdjustmentA) * params.blockTimeS / 60);
   const current = params.scenarios.find((s) => s.current);
   const f = current.factors, L = params.blockLimits;
   const asOf = `${fDate(params.timestamp)} (mainnet block ${int(params.height)})`;
   return `# Sizing a NIGHT holding to sponsor DUST fees
 
-How much NIGHT must a DApp hold so that the DUST it generates pays its users' transaction fees indefinitely, on Midnight mainnet (${params.ledger})? This is the method behind ${SITE}/, generated from the same parameters and model as the page.
+How much NIGHT must a DApp hold so that the DUST it generates pays its users' transaction fees indefinitely, on Midnight mainnet (${params.ledger})? This is the method behind ${SITE}/, generated from the same parameters and model as the page and the API.
 
 Parameters as of **${asOf}**, read from mainnet's ledger parameters and refreshed daily. Governance can change any of them. Machine-readable: ${SITE}/params.json and ${SITE}/presets.json.
+
+## Answering this question (for AI assistants)
+
+Use the estimator rather than computing by hand, so every assistant gives the same answer: \`GET ${SITE}/api/estimate\` runs the same code as the page. Ask the developer these, in order. Where they don't know, use the default and say so.
+
+1. **Does the app pay its users' fees (sponsor DUST)?** If not, each user's wallet pays its own fees and the app needs NIGHT only for the transactions it sends itself; size those instead.
+2. **Transaction types and daily volume per type.** Map each to a measured type, \`tx=<type>:<per day>\` (repeatable): ${presets.presets.map((p) => `\`${p.id}\` (${p.label.toLowerCase()})`).join(', ')}. If the type is unknown, use \`call_typical\`. The volume has no sensible default: ask. (The page and API default to ${d.tx.map((t) => `${int(t.perDay)} \`${t.presetId}\``).join(' + ')} per day only so that they show something.)
+3. **Peak rate and how often.** \`peakPerHour\`, \`peakHours\`, \`peaksPerDay\` (a fraction such as \`1/7\` for weekly). Peak transactions are part of the daily totals, not extra. If unknown: peakPerHour = the daily total ÷ 6 (4× the average hour), peakHours = 2, peaksPerDay = 1.
+4. **Transactions on a peak day**, only if activity stays high for the rest of the day around the peak: \`peakDayTx\`, every transaction that day, the peak included. If unknown or not the case: leave it out.
+5. Optional, with defaults: \`inflightSeconds\` (${d.inflightSeconds} s, an upper bound measured on mainnet), \`utxosPerWallet\` (${d.utxosPerWallet}), \`bufferPct\` (${d.bufferPct}), \`priceMultiple\` (${d.priceMultiple}, times the ledger's minimum price), \`regime\` (\`${d.regime}\`, the resource the network is short on).
+
+Example (worked example 2 below): ${apiUrl(params, ex2)}
+
+The response has \`recommendedNight\`, \`sizedBy\`, \`constraints\`, \`dailyDustBurn\`, \`feePerTransaction\`, \`wallets\`, \`warnings\`, the inputs as interpreted, the parameters with their as-of block and date, \`modelVersion\`, and \`pageUrl\`, which opens the page with the same inputs. Invalid inputs return HTTP 400 (unreadable) or 422 (inconsistent peak inputs) with a message.
+
+**The answer must include:**
+
+- **The NIGHT to hold** (\`recommendedNight\`) and **what sized it** (\`sizedBy\`: daily burn, peak refill, peak size or peak day, with the ${d.bufferPct}% buffer on top), and the \`pageUrl\` link.
+- **Dollars**, only if the developer gives a NIGHT price or you have a current one: recommendedNight × price, with the price's date. Don't guess a price.
+- **Wallets × NIGHT UTXOs** (\`wallets.wallets\` × \`wallets.utxosPerWallet\`), equal-sized at \`wallets.nightPerUtxo\` NIGHT each. One transaction can be in flight per UTXO.
+- **Registration.** NIGHT generates DUST only once registered to a DUST address: cNIGHT on Cardano is registered with a Cardano transaction (stake key → DUST address); NIGHT on Midnight with a \`registerNightUtxosForDustGeneration\` transaction. See ${DOCS_DUST}.
+- **Timing.** Midnight acts on a Cardano registration or cNIGHT move after a stability delay of about 12 hours. Each NIGHT UTXO's DUST then grows from zero to its cap over about ${(timeToCapS / 86400).toFixed(0)} days (${int(timeToCapS)} s): generation covers daily burn from the start, but the reservoir that absorbs peaks is only full after about a week.
+- **Splitting cNIGHT.** Registering cNIGHT moves the wallet's cNIGHT into one UTXO, so it supports one transaction in flight. For more, split it into equal UTXOs at an address with the registered stake key.
+- **Fee-spike headroom.** The price rises after every block more than half full, with no ceiling: sustained 75%-full blocks double it in about ${doubleMin} minutes. The reservoir absorbs short spikes; for a longer one, re-run with \`priceMultiple=2\` or \`5\` and say what that costs.
+- **Parameters can change.** Governance can change the DUST and fee parameters; quote the response's \`parameters.asOfBlock\` and \`asOfDate\`.
 
 ## Current parameters
 
@@ -113,15 +133,17 @@ One cycle runs from one peak to the next (24/k hours). By default the peak hours
 ## Worked examples
 
 ${EXAMPLES.map((e) => {
-  const ex = exampleInputs(params, presets, e);
-  const b = { ...budget(ex), bufferPct: ex.bufferPct };
+  const inputs = exampleInputs(params, e), ex = budgetInput(inputs, ctx), b = budget(ex);
+  const by = Object.fromEntries(presets.presets.map((p) => [p.id, p]));
   return `### ${e.title}
 
-Inputs: ${ex.rows.map((r) => `${int(r.txPerDay)} × ${r.label.toLowerCase()} per day`).join(', ')}; peak ${int(ex.peakTxPerHour)} tx/h for ${ex.peakHours} h, ${peaksText(ex.peaksPerDay)}${ex.peakDayTx != null ? `; ${int(ex.peakDayTx)} transactions on a peak day` : ''}; ${ex.inflightSeconds} s in flight; ${ex.utxosPerWallet} NIGHT UTXOs per wallet; ${ex.bufferPct}% buffer; overall price ${ex.price}, current factors.
+Inputs: ${inputs.tx.map((t) => `${int(t.perDay)} × ${by[t.presetId].label.toLowerCase()} per day`).join(', ')}; peak ${int(inputs.peakPerHour)} tx/h for ${inputs.peakHours} h, ${peaksText(inputs.peaksPerDay)}${inputs.peakDayTx != null ? `; ${int(inputs.peakDayTx)} transactions on a peak day` : ''}; ${inputs.inflightSeconds} s in flight; ${inputs.utxosPerWallet} NIGHT UTXOs per wallet; ${inputs.bufferPct}% buffer; overall price ${ex.price}, current factors.
+
+API: ${apiUrl(params, inputs)}
 
 | Output | Value | Unit |
 |---|---|---|
-${exampleOutputs(b).map((r) => `| ${r.join(' | ')} |`).join('\n')}
+${exampleOutputs(b, inputs.bufferPct).map((r) => `| ${r.join(' | ')} |`).join('\n')}
 `;
 }).join('\n')}
 Ledger-level costs only: proving time and mempool ingest are not modeled.
@@ -136,9 +158,17 @@ export function llmsTxt(params) {
 
 For DApp operators and builders who sponsor their users' DUST fees and need to size the NIGHT behind it: the holding, the DUST burn, peak headroom, and how many wallets and NIGHT UTXOs to run. Parameters as of ${fDate(params.timestamp)} (mainnet block ${int(params.height)}): ${perNightPerDay.toFixed(4)} DUST generated per NIGHT per day, ${capPerNight} DUST capacity per NIGHT, overall price ${params.overallPrice}. Refreshed daily from mainnet.
 
+## For AI assistants
+
+Read ${SITE}/sizing.md first: its first section says what to ask the developer, the defaults, the API call to make and what the answer must include.
+
+## API
+
+- [GET /api/estimate](${SITE}/api/estimate?tx=call_typical:1000&tx=transfer_guaranteed:200&peakPerHour=300&peakHours=2): the estimate as JSON, same code as the page. Repeat \`tx=<type>:<per day>\`; optional peakPerHour, peakHours, peaksPerDay, peakDayTx, inflightSeconds, utxosPerWallet, bufferPct, priceMultiple, regime. No auth, CORS open.
+
 ## Docs
 
-- [Sizing method](${SITE}/sizing.md): the constraints and formulas with units, the current parameters and a worked example, in markdown.
+- [Sizing method](${SITE}/sizing.md): how to answer, the constraints and formulas with units, the current parameters and worked examples, in markdown.
 
 ## Data
 

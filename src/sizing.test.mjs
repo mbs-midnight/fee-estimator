@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { budget } from './model.js';
-import { sizingMarkdown, llmsTxt, EXAMPLES, num } from './sizing.js';
+import { sizingMarkdown, llmsTxt, EXAMPLES, exampleInputs, num } from './sizing.js';
 
 const params = JSON.parse(readFileSync(new URL('./params.json', import.meta.url), 'utf8'));
 const presets = JSON.parse(readFileSync(new URL('./presets.json', import.meta.url), 'utf8'));
@@ -17,13 +17,14 @@ const rowsOf = (title) => Object.fromEntries(section(title).split('\n')
 
 for (const ex of EXAMPLES) {
   test(`sizing.md: "${ex.title}" matches budget() for the same inputs`, () => {
-    // Rebuilt here from EXAMPLES and the JSON files, not through sizing.js's helper.
+    // Rebuilt here from the example's inputs and the JSON files, not through estimate.js.
     const by = Object.fromEntries(presets.presets.map((p) => [p.id, p]));
+    const i = exampleInputs(params, ex);
     const b = budget({
-      rows: ex.rows.map((r) => ({ frac: by[r.presetId].frac, txPerDay: r.txPerDay })),
-      price: params.overallPrice, factors: params.scenarios.find((s) => s.current).factors, dust: params.dust,
-      bufferPct: ex.bufferPct, nightUsd: 0, peakTxPerHour: ex.peakTxPerHour, peakHours: ex.peakHours,
-      peaksPerDay: ex.peaksPerDay, peakDayTx: ex.peakDayTx, inflightSeconds: params.inflightProxy.p90S, utxosPerWallet: ex.utxosPerWallet,
+      rows: i.tx.map((t) => ({ frac: by[t.presetId].frac, txPerDay: t.perDay })),
+      price: params.minBlockPrice * i.priceMultiple, factors: params.scenarios.find((s) => s.id === i.regime).factors, dust: params.dust,
+      bufferPct: i.bufferPct, nightUsd: 0, peakTxPerHour: i.peakPerHour, peakHours: i.peakHours,
+      peaksPerDay: i.peaksPerDay, peakDayTx: i.peakDayTx, inflightSeconds: i.inflightSeconds, utxosPerWallet: i.utxosPerWallet,
     });
     const rows = rowsOf(ex.title);
     const expect = {
@@ -37,7 +38,7 @@ for (const ex of EXAMPLES) {
     assert.deepEqual(Object.keys(rows).sort(), Object.keys(expect).sort());
     for (const [k, v] of Object.entries(expect)) assert.equal(rows[k].v, v, k);
     assert.match(rows['Largest of 1–4'].u, new RegExp(`sized by: ${b.sizedBy}\\)`));
-    assert.match(section(ex.title), new RegExp(`peak ${ex.peakTxPerHour} tx/h for ${ex.peakHours} h`));
+    assert.match(section(ex.title), new RegExp(`peak ${i.peakPerHour} tx/h for ${i.peakHours} h`));
   });
 }
 
@@ -52,6 +53,7 @@ test('sizing.md and llms.txt carry the current parameters and their date', () =>
   assert.match(md, new RegExp(`mainnet block ${params.height.toLocaleString('en-US')}`));
   assert.match(md, /0\.7142688 DUST\/day/);
   assert.match(md, /\| DUST capacity per NIGHT \(cap\) \| 5 DUST \|/);
+  assert.ok(md.indexOf('## Answering this question (for AI assistants)') < md.indexOf('## Current parameters'), 'the AI section comes first');
   for (const p of presets.presets) assert.ok(md.includes(`| ${p.label} |`), p.label);
   const llms = llmsTxt(params);
   for (const path of ['/sizing.md', '/params.json', '/presets.json']) assert.ok(llms.includes(`https://night-fee-estimator.vercel.app${path}`), path);

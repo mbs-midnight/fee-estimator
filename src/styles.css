@@ -166,3 +166,6 @@ details.how p { max-width: 72ch; line-height: 1.6; }
 .stat.usd .price-live { margin-top: 0; }
 .hero .stats > .stat:last-child { grid-column: 1 / -1; }
 .two.invalid input { border-color: var(--warn); outline-color: var(--warn); }
+.fee-table { margin: 0 0 10px; }
+.fee-table caption { caption-side: bottom; text-align: left; font-size: .74rem; color: var(--ink-3); padding-top: 6px; }
+footer .machine { margin: 10px 0 0; }

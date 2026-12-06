@@ -110,16 +110,22 @@ export function classify(shape, kind) {
 }
 
 // Family key: what a preset is pinned to across weekly windows.
-//   contract calls   call:<address>/<entryPoint>[+<address>/<entryPoint>...]
-//                    (from the indexer's contractActions, in transaction order)
+//   contract calls   call:<address>/<entryPoint>[+<address>/<entryPoint>...]:<segment>
+//                    (from the indexer's contractActions, in transaction order).
+//                    segment is fallible if any call has a fallible transcript,
+//                    else guaranteed. The same entry point can do very different
+//                    work in each (mintShadow: segment follows payload size), so
+//                    the two are separate families.
 //   everything else  a shape key, e.g. transfer:1in-2out:guaranteed,
 //                    shielded:1in-2out:fallible, deploy
+export const callSegment = (shape) => ((shape.calls ?? []).some((c) => c.f) ? 'fallible' : 'guaranteed');
+
 export function familyKey(shape, actions = []) {
   const calls = actions.filter((a) => a.__typename === 'ContractCall');
   if (calls.length) {
     return {
-      key: 'call:' + calls.map((a) => `${a.address}/${a.entryPoint}`).join('+'),
-      label: (shape.calls?.length ? shape.calls.map((c) => c.entry) : calls.map((a) => a.entryPoint)).join(' + '),
+      key: 'call:' + calls.map((a) => `${a.address}/${a.entryPoint}`).join('+') + ':' + callSegment(shape),
+      label: (shape.calls?.length ? shape.calls.map((c) => c.entry) : calls.map((a) => a.entryPoint)).join(' + ') + ` (${callSegment(shape)})`,
     };
   }
   if (actions.some((a) => a.__typename === 'ContractDeploy') || shape.deploys > 0) return { key: 'deploy', label: 'contract deployment' };

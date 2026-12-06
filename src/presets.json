@@ -82,13 +82,20 @@
         "minCount": 5,
         "rare": true,
         "rarity": {
-          "medianPer6000Blocks": 26,
+          "medianPer6000Blocks": 17.5,
           "windowCounts": [
             34,
             26,
-            9
+            9,
+            6
           ],
-          "basis": "blocks 3,740,181-3,758,180 in three 6,000-block windows; calls matched by entry point, other types by shape"
+          "windows": [
+            "l9_3740181_3746180",
+            "l9_3746181_3752180",
+            "l9_3752181_3758180",
+            "l9_3754959_3760958"
+          ],
+          "basis": "calls matched by entry points + segment (exact family key where the scan has addresses); shielded by segment where the scan has no input/output counts; other types by shape"
         }
       }
     },
@@ -125,8 +132,8 @@
         "bytes_churned": 0.00032706
       },
       "note": "The cheapest contract-call family on mainnet with at least 50 calls (entry point qed5389e153af9297a27d5794586785, 4,121 calls), which is also mainnet's busiest: 4,121 of 9,558 calls.",
-      "familyKey": "call:877478da9182b8619368522ba87ed0815e8ecdf1567689108c037d6fa7ff8573/qed5389e153af9297a27d5794586785",
-      "familyLabel": "qed5389e153af9297a27d5794586785",
+      "familyKey": "call:877478da9182b8619368522ba87ed0815e8ecdf1567689108c037d6fa7ff8573/qed5389e153af9297a27d5794586785:guaranteed",
+      "familyLabel": "qed5389e153af9297a27d5794586785 (guaranteed)",
       "status": {
         "state": "measured",
         "updatedAt": "2026-12-06T03:45:08.819Z",
@@ -140,13 +147,20 @@
         "minCount": 50,
         "rare": false,
         "rarity": {
-          "medianPer6000Blocks": 1427,
+          "medianPer6000Blocks": 1296,
           "windowCounts": [
             1427,
             1529,
-            1165
+            1165,
+            1090
           ],
-          "basis": "blocks 3,740,181-3,758,180 in three 6,000-block windows; calls matched by entry point, other types by shape"
+          "windows": [
+            "l9_3740181_3746180",
+            "l9_3746181_3752180",
+            "l9_3752181_3758180",
+            "l9_3754959_3760958"
+          ],
+          "basis": "calls matched by entry points + segment (exact family key where the scan has addresses); shielded by segment where the scan has no input/output counts; other types by shape"
         }
       }
     },
@@ -183,8 +197,8 @@
         "bytes_churned": 0.00035432
       },
       "note": "Median-fee contract call across 9,558 mainnet calls.",
-      "familyKey": "call:9cec0b8eb7b8bbb7e2fd5981a081670922c734faad785a942ad2eb714b8d7b02/leave",
-      "familyLabel": "leave",
+      "familyKey": "call:9cec0b8eb7b8bbb7e2fd5981a081670922c734faad785a942ad2eb714b8d7b02/leave:guaranteed",
+      "familyLabel": "leave (guaranteed)",
       "status": {
         "state": "measured",
         "updatedAt": "2026-12-06T03:45:08.819Z",
@@ -198,13 +212,20 @@
         "minCount": 50,
         "rare": false,
         "rarity": {
-          "medianPer6000Blocks": 249,
+          "medianPer6000Blocks": 119,
           "windowCounts": [
-            249,
-            270,
-            225
+            113,
+            129,
+            125,
+            100
           ],
-          "basis": "blocks 3,740,181-3,758,180 in three 6,000-block windows; calls matched by entry point, other types by shape"
+          "windows": [
+            "l9_3740181_3746180",
+            "l9_3746181_3752180",
+            "l9_3752181_3758180",
+            "l9_3754959_3760958"
+          ],
+          "basis": "calls matched by entry points + segment (exact family key where the scan has addresses); shielded by segment where the scan has no input/output counts; other types by shape"
         }
       }
     },
@@ -214,16 +235,16 @@
       "group": "contract",
       "source": {
         "net": "mainnet",
-        "height": 3759189,
-        "hash": "02980fd9500fecc17d82c68d447da15416e4179fc62a2c6782a838abf90c1fcb",
-        "bytes": 13581,
-        "bytesWritten": 5792,
+        "height": 3744866,
+        "hash": "5293536c51ae6d551c1b9eeafb3055baba90653756dfd7ccef7bb8e1a11e5aa1",
+        "bytes": 14902,
+        "bytesWritten": 7431,
         "kind": "ContractCall",
-        "class": "call+fallible",
-        "family": "mintShadow(F)",
-        "familySize": 90,
-        "feeSpeck": "2734560228571429",
-        "exactFeeSpeck": "2734560228571429",
+        "class": "call",
+        "family": "mintShadow",
+        "familySize": 72,
+        "feeSpeck": "3492004114285715",
+        "exactFeeSpeck": "3492004114285715",
         "price": 10,
         "factors": {
           "read": 0.5714285714285714,
@@ -231,38 +252,45 @@
           "block": 0.5714285714285714,
           "write": 2.2857142857142856
         },
-        "time": "2026-12-06T01:10:36.000Z"
+        "time": "2026-12-05T01:18:18.000Z"
       },
       "frac": {
-        "read_time": 0.0066725,
-        "compute_time": 0.012072402006,
-        "block_usage": 0.013513,
-        "bytes_written": 0.11584,
-        "bytes_churned": 0.00041876
+        "read_time": 0.0065705,
+        "compute_time": 0.0119536479245,
+        "block_usage": 0.014834,
+        "bytes_written": 0.14862,
+        "bytes_churned": 0.00044668
       },
-      "note": "Median-fee transaction of 90 in its family (mintShadow) in blocks 3,754,959–3,760,958.",
-      "familyKey": "call:02c6c841af1e3e08eb4d0c1825c33149ba14e68b4d3b0e25eaab6f6a80a92993/mintShadow",
-      "familyLabel": "mintShadow",
+      "note": "Median of the call family that writes the most state (entry point mintShadow, 72 calls). Writes, not the proof, set its fee.",
+      "familyKey": "call:02c6c841af1e3e08eb4d0c1825c33149ba14e68b4d3b0e25eaab6f6a80a92993/mintShadow:guaranteed",
+      "familyLabel": "mintShadow (guaranteed)",
       "status": {
         "state": "measured",
-        "updatedAt": "2026-12-06T04:14:33.280Z",
+        "updatedAt": "2026-12-06T03:45:08.819Z",
         "window": [
-          3754959,
-          3760958
+          3740181,
+          3758180
         ],
-        "familyCount": 90
+        "familyCount": null
       },
       "refresh": {
-        "minCount": 50,
-        "rare": false,
+        "minCount": 5,
+        "rare": true,
         "rarity": {
-          "medianPer6000Blocks": 50,
+          "medianPer6000Blocks": 28,
           "windowCounts": [
-            100,
-            42,
-            50
+            36,
+            20,
+            16,
+            37
           ],
-          "basis": "blocks 3,740,181-3,758,180 in three 6,000-block windows; calls matched by entry point, other types by shape"
+          "windows": [
+            "l9_3740181_3746180",
+            "l9_3746181_3752180",
+            "l9_3752181_3758180",
+            "l9_3754959_3760958"
+          ],
+          "basis": "calls matched by entry points + segment (exact family key where the scan has addresses); shielded by segment where the scan has no input/output counts; other types by shape"
         }
       }
     },
@@ -299,8 +327,8 @@
         "bytes_churned": 0.0004428
       },
       "note": "One contract calling another in the same transaction; the callee emits an event. Median of 30 on mainnet. Cheap because the calls delete more state than they write.",
-      "familyKey": "call:909b3502c907e83a7351318c391fb396f40d8b83f1ff956f0164f1f4aa50137c/submitNative+05d93f08c4faca911c32a047538bc4da08854773e405107eaf3daff3636f8f9b/signBidirectional",
-      "familyLabel": "submitNative + signBidirectional",
+      "familyKey": "call:909b3502c907e83a7351318c391fb396f40d8b83f1ff956f0164f1f4aa50137c/submitNative+05d93f08c4faca911c32a047538bc4da08854773e405107eaf3daff3636f8f9b/signBidirectional:guaranteed",
+      "familyLabel": "submitNative + signBidirectional (guaranteed)",
       "status": {
         "state": "measured",
         "updatedAt": "2026-12-06T03:45:08.819Z",
@@ -314,13 +342,20 @@
         "minCount": 5,
         "rare": true,
         "rarity": {
-          "medianPer6000Blocks": 9,
+          "medianPer6000Blocks": 12,
           "windowCounts": [
             6,
             15,
-            9
+            9,
+            19
           ],
-          "basis": "blocks 3,740,181-3,758,180 in three 6,000-block windows; calls matched by entry point, other types by shape"
+          "windows": [
+            "l9_3740181_3746180",
+            "l9_3746181_3752180",
+            "l9_3752181_3758180",
+            "l9_3754959_3760958"
+          ],
+          "basis": "calls matched by entry points + segment (exact family key where the scan has addresses); shielded by segment where the scan has no input/output counts; other types by shape"
         }
       }
     },
@@ -357,8 +392,8 @@
         "bytes_churned": 0.00033244
       },
       "note": "A single call whose transcript emits an event (a ledger-9 log op). Median of 60 on mainnet.",
-      "familyKey": "call:e3e3dc48ac9a8d220c729f67d9a375608dacf6152a35cff5d02eeb60be25eb1e/respondBidirectional",
-      "familyLabel": "respondBidirectional",
+      "familyKey": "call:e3e3dc48ac9a8d220c729f67d9a375608dacf6152a35cff5d02eeb60be25eb1e/respondBidirectional:guaranteed",
+      "familyLabel": "respondBidirectional (guaranteed)",
       "status": {
         "state": "measured",
         "updatedAt": "2026-12-06T03:45:08.819Z",
@@ -372,13 +407,20 @@
         "minCount": 5,
         "rare": true,
         "rarity": {
-          "medianPer6000Blocks": 10,
+          "medianPer6000Blocks": 12,
           "windowCounts": [
             6,
             14,
-            10
+            10,
+            19
           ],
-          "basis": "blocks 3,740,181-3,758,180 in three 6,000-block windows; calls matched by entry point, other types by shape"
+          "windows": [
+            "l9_3740181_3746180",
+            "l9_3746181_3752180",
+            "l9_3752181_3758180",
+            "l9_3754959_3760958"
+          ],
+          "basis": "calls matched by entry points + segment (exact family key where the scan has addresses); shielded by segment where the scan has no input/output counts; other types by shape"
         }
       }
     },
@@ -429,13 +471,20 @@
         "minCount": 5,
         "rare": true,
         "rarity": {
-          "medianPer6000Blocks": 46,
+          "medianPer6000Blocks": 44.5,
           "windowCounts": [
             46,
             64,
-            43
+            43,
+            23
           ],
-          "basis": "blocks 3,740,181-3,758,180 in three 6,000-block windows; calls matched by entry point, other types by shape"
+          "windows": [
+            "l9_3740181_3746180",
+            "l9_3746181_3752180",
+            "l9_3752181_3758180",
+            "l9_3754959_3760958"
+          ],
+          "basis": "calls matched by entry points + segment (exact family key where the scan has addresses); shielded by segment where the scan has no input/output counts; other types by shape"
         }
       }
     },
@@ -474,26 +523,32 @@
       "familyKey": "deploy",
       "familyLabel": "contract deployment",
       "status": {
-        "state": "carried",
+        "state": "measured",
         "updatedAt": "2026-12-06T03:45:08.819Z",
         "window": [
           3740181,
           3758180
         ],
-        "familyCount": null,
-        "carriedSince": "2026-12-06T04:14:33.280Z"
+        "familyCount": null
       },
       "refresh": {
         "minCount": 5,
         "rare": true,
         "rarity": {
-          "medianPer6000Blocks": 3,
+          "medianPer6000Blocks": 2.5,
           "windowCounts": [
             3,
             5,
+            2,
             2
           ],
-          "basis": "blocks 3,740,181-3,758,180 in three 6,000-block windows; calls matched by entry point, other types by shape"
+          "windows": [
+            "l9_3740181_3746180",
+            "l9_3746181_3752180",
+            "l9_3752181_3758180",
+            "l9_3754959_3760958"
+          ],
+          "basis": "calls matched by entry points + segment (exact family key where the scan has addresses); shielded by segment where the scan has no input/output counts; other types by shape"
         }
       }
     }

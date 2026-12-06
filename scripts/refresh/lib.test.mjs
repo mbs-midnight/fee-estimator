@@ -2,6 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { summarizeSamples, nextRegimes, materialChange, gate, familyGate, updatePresets, sourceEndReminder, THRESHOLDS } from './lib.mjs';
 import { clampFactors } from '../../src/model.js';
+import { familyKey } from '../lib/txshape.mjs';
+import { readFileSync } from 'node:fs';
 
 const W = clampFactors('write', 0.25), B = clampFactors('block', 0.25);
 const day = (factorsAt, price = () => 10) => Array.from({ length: 24 }, (_, i) => ({
@@ -139,4 +141,39 @@ test('sourceEndReminder: only for the ending provider, only from 2027-01-20', ()
   const r = sourceEndReminder('2027-01-20T05:00:00Z', 'midnight-mainnet.blockfrost.io');
   assert.equal(r.daysLeft, 11);
   assert.equal(sourceEndReminder('2027-01-25T05:00:00Z', 'indexer.example.org'), null);
+});
+
+test('familyKey: calls split by segment; multi-call is fallible if any call is', () => {
+  const A = [{ __typename: 'ContractCall', address: 'aa', entryPoint: 'mintShadow' }];
+  const g = familyKey({ calls: [{ entry: 'mintShadow', g: {}, f: null }] }, A);
+  const f = familyKey({ calls: [{ entry: 'mintShadow', g: null, f: {} }] }, A);
+  assert.equal(g.key, 'call:aa/mintShadow:guaranteed');
+  assert.equal(f.key, 'call:aa/mintShadow:fallible');
+  assert.notEqual(g.key, f.key);
+  const two = [{ __typename: 'ContractCall', address: 'aa', entryPoint: 'x' }, { __typename: 'ContractCall', address: 'bb', entryPoint: 'y' }];
+  assert.equal(familyKey({ calls: [{ entry: 'x', g: {} }, { entry: 'y', g: {}, f: {} }] }, two).key, 'call:aa/x+bb/y:fallible');
+  assert.equal(familyKey({ calls: [], unshieldedInputs: 1, unshieldedOutputs: 2, fallibleUnshieldedOffers: 0 }, []).key, 'transfer:1in-2out:guaranteed');
+});
+
+test('updatePresets: fallible rows of the same entry point never update a guaranteed preset', () => {
+  const c = committed();
+  c.presets[0].familyKey = 'call:A/x:guaranteed';
+  const fallible = Array.from({ length: 60 }, (_, i) => row('call:A/x:fallible', 200, 1e14 + i));
+  const r = updatePresets(c, fallible, {}, opts);
+  const e = r.perPreset.find((p) => p.id === 'big');
+  assert.equal(e.count, 0);
+  assert.equal(e.action, 'carried forward');
+  assert.deepEqual(r.presets.presets[0].frac, c.presets[0].frac);
+});
+
+test('presets.json: every call preset is pinned with a segment, and carries its refresh threshold', () => {
+  const P = JSON.parse(readFileSync(new URL('../../src/presets.json', import.meta.url), 'utf8'));
+  for (const p of P.presets) {
+    if (p.familyKey.startsWith('call:')) assert.match(p.familyKey, /:(guaranteed|fallible)$/, p.id);
+    assert.ok([5, 50].includes(p.refresh?.minCount), `${p.id}: refresh.minCount`);
+    assert.equal(p.refresh.rare, p.refresh.rarity.medianPer6000Blocks < THRESHOLDS.rareBelowPer6000, p.id);
+  }
+  const heavy = P.presets.find((p) => p.id === 'call_heavy_state');
+  assert.match(heavy.familyKey, /\/mintShadow:guaranteed$/);
+  assert.equal(heavy.source.bytesWritten, 7431, 'the guaranteed-segment calibration source');
 });

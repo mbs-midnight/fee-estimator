@@ -40,7 +40,7 @@ p { color: var(--ink-2); max-width: 70ch; }
 .small { font-size: .82rem; }
 
 .grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 22px; align-items: start; }
-@media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+@media (max-width: 860px) { .grid { grid-template-columns: minmax(0, 1fr); } }
 .panel { background: var(--panel); border: 1px solid var(--rule); border-radius: 8px; padding: 18px 20px; }
 .panel + .panel { margin-top: 18px; }
 .sticky { position: sticky; top: 16px; }

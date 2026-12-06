@@ -1,5 +1,7 @@
 {
   "ignoreCommand": "git diff --quiet HEAD^ HEAD -- . ':(exclude)data/keepalive.json'",
+  "buildCommand": "npm run build",
+  "outputDirectory": "dist",
   "headers": [
     {
       "source": "/params.json",

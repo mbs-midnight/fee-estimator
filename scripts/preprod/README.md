@@ -1,5 +1,12 @@
 # Preprod presets: what's needed, and how to build them
 
+> **Dated note (2026-12-05): Blockfrost preprod access ends 2026-12-30**
+> (Blockfrost is shutting down: preview 15 Dec 2026, preprod 30 Dec 2026, mainnet
+> 31 Jan 2027; no new accounts since 1 Dec 2026). If these presets aren't built by
+> then, they need another preprod indexer that serves the indexer v4 schema. The
+> scripts take any such endpoint through `INDEXER_URL` / `INDEXER_AUTH_HEADER` /
+> `INDEXER_AUTH_VALUE`; see the main README, "Data source".
+
 Three presets have no ledger-9 mainnet example and are shown as "not measured
 yet" on the page:
 

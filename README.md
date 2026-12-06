@@ -36,9 +36,10 @@ npm run build      # dist/ for Vercel or any static host
 
 ## Data
 
-Mainnet access goes through Blockfrost: the Midnight-hosted mainnet indexer was
-retired on 9 October 2026. Put `BLOCKFROST_PROJECT_ID=<Midnight Mainnet project id>`
-in `.env.mainnet` (git-ignored).
+The scripts read mainnet through an indexer; see **Data source** below. For local
+runs, put the same variables the workflow uses in `.env.mainnet` (git-ignored):
+`INDEXER_URL`, and `INDEXER_AUTH_HEADER` / `INDEXER_AUTH_VALUE` if the indexer
+needs an auth header.
 
 ```bash
 npm run preflight          # ~6 requests: endpoint, schema, ledger-v9 decode of the tip and of a recent tx
@@ -63,6 +64,69 @@ the price scenario re-prices every preset consistently.
 
 The ledger-8 and pre-9.1 stagenet data that v3 was first built on is in
 `data/archive/`, with the September presets, and is not used.
+
+## Automatic refresh
+
+`.github/workflows/refresh.yml` keeps the data current. Nothing reaches `main`
+(and so production) unless the run succeeds and `npm test` and `npm run build`
+pass on the new data.
+
+| | When | What | Commits when |
+|---|---|---|---|
+| daily | Tue–Sun 05:17 UTC | schema preflight; tip parameters and protocolVersion (upgrade check); 24 parameter samples across the last day | a governance parameter changes, the dominant resource changes, the factors settle or unsettle, or the day's median price moves > 1% |
+| weekly | Mon 05:17 UTC | the daily check, then a 6,000-block rescan, gated: modeled vs `Transaction.fees` ≤ 10 SPECK; exact vs charged p99 < 0.1%, max < 0.5%; ≥ 300 transactions; no decode errors | a preset's fee moves > 2%, or a preset's family disappears |
+
+Every run pushes `last_checked.json` to the orphan `heartbeat` branch. The page
+fetches it from `raw.githubusercontent.com` (no indexer calls from the browser)
+for its "data as of" stamp and banners:
+
+| Heartbeat status | Banner |
+|---|---|
+| `source_unavailable` (DNS, 401/403/404/410, repeated 5xx/429, non-JSON) | at once: the data source went offline on *date*; figures are from *date* |
+| `schema_mismatch` (GraphQL validation errors, missing types) | at once |
+| `upgrade_detected` (parameters don't decode, or protocolVersion changed) | at once |
+| `gate_failed`, anything else | only once the last good check is more than 3 days old |
+
+Each failure class opens (or comments on) one issue labeled `refresh`; source,
+schema and gate issues close themselves on the next good run. From 2027-01-20,
+while `INDEXER_URL` still points at the current provider, each run also updates
+a reminder issue: that provider shuts down on 2027-01-31. Each run's summary
+lists its indexer requests: about 5 for a daily run and 765 for a weekly one,
+~3,450 a month.
+
+## Data source
+
+The refresh and scan scripts need an indexer that serves the **Midnight indexer
+v4 GraphQL schema** for **ledger-9 mainnet**. Nothing in the scripts is tied to
+a provider. To switch, change repository settings only:
+
+| Setting | Kind | Value |
+|---|---|---|
+| `INDEXER_URL` | secret | the GraphQL endpoint (keep tokens out of the URL if the provider accepts a header) |
+| `INDEXER_AUTH_HEADER` | variable | the auth header's name, if the indexer needs one; leave unset otherwise |
+| `INDEXER_AUTH_VALUE` | secret | that header's value |
+
+The indexer must serve: `Query.block(offset: BlockOffset)` with
+`BlockOffset.height`; `Block { height hash timestamp protocolVersion
+ledgerParameters transactions }`; `RegularTransaction { hash fee raw
+transactionResult contractActions }`; `TransactionResult.status` with
+`SUCCESS`, `PARTIAL_SUCCESS`, `FAILURE`. Its `ledgerParameters` and `raw` must
+deserialize with the `@midnightntwrk/ledger-v9` version in `package.json`, and
+`fee` must be the fee the ledger charged. `scripts/refresh/schema.mjs` checks the
+schema part in one request and fails as `schema_mismatch`, naming what's missing.
+
+To test a new source before relying on it:
+
+1. Set the secrets and variable above.
+2. Actions → refresh → Run workflow, with mode `daily`, `commit_branch` set to a
+   scratch branch (not `main`), and `heartbeat_branch` set to e.g. `heartbeat-test`
+   so the live page isn't affected.
+3. Check the run summary: source host, tip height, request count, and no failure
+   class. Then run `weekly` the same way to exercise the scan and the gate.
+
+Locally: put the same three values in `.env.mainnet` and run `npm run preflight`
+or `node --env-file=.env.mainnet scripts/refresh/run.mjs daily` (it writes only
+if something material changed; `git diff` shows what).
 
 ## The model
 

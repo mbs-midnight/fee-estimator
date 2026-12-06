@@ -77,6 +77,19 @@
           3758180
         ],
         "familyCount": null
+      },
+      "refresh": {
+        "minCount": 5,
+        "rare": true,
+        "rarity": {
+          "medianPer6000Blocks": 26,
+          "windowCounts": [
+            34,
+            26,
+            9
+          ],
+          "basis": "blocks 3,740,181-3,758,180 in three 6,000-block windows; calls matched by entry point, other types by shape"
+        }
       }
     },
     {
@@ -122,6 +135,19 @@
           3758180
         ],
         "familyCount": null
+      },
+      "refresh": {
+        "minCount": 50,
+        "rare": false,
+        "rarity": {
+          "medianPer6000Blocks": 1427,
+          "windowCounts": [
+            1427,
+            1529,
+            1165
+          ],
+          "basis": "blocks 3,740,181-3,758,180 in three 6,000-block windows; calls matched by entry point, other types by shape"
+        }
       }
     },
     {
@@ -167,6 +193,19 @@
           3758180
         ],
         "familyCount": null
+      },
+      "refresh": {
+        "minCount": 50,
+        "rare": false,
+        "rarity": {
+          "medianPer6000Blocks": 249,
+          "windowCounts": [
+            249,
+            270,
+            225
+          ],
+          "basis": "blocks 3,740,181-3,758,180 in three 6,000-block windows; calls matched by entry point, other types by shape"
+        }
       }
     },
     {
@@ -212,6 +251,19 @@
           3758180
         ],
         "familyCount": null
+      },
+      "refresh": {
+        "minCount": 50,
+        "rare": false,
+        "rarity": {
+          "medianPer6000Blocks": 50,
+          "windowCounts": [
+            100,
+            42,
+            50
+          ],
+          "basis": "blocks 3,740,181-3,758,180 in three 6,000-block windows; calls matched by entry point, other types by shape"
+        }
       }
     },
     {
@@ -257,6 +309,19 @@
           3758180
         ],
         "familyCount": null
+      },
+      "refresh": {
+        "minCount": 5,
+        "rare": true,
+        "rarity": {
+          "medianPer6000Blocks": 9,
+          "windowCounts": [
+            6,
+            15,
+            9
+          ],
+          "basis": "blocks 3,740,181-3,758,180 in three 6,000-block windows; calls matched by entry point, other types by shape"
+        }
       }
     },
     {
@@ -302,6 +367,19 @@
           3758180
         ],
         "familyCount": null
+      },
+      "refresh": {
+        "minCount": 5,
+        "rare": true,
+        "rarity": {
+          "medianPer6000Blocks": 10,
+          "windowCounts": [
+            6,
+            14,
+            10
+          ],
+          "basis": "blocks 3,740,181-3,758,180 in three 6,000-block windows; calls matched by entry point, other types by shape"
+        }
       }
     },
     {
@@ -346,6 +424,19 @@
           3758180
         ],
         "familyCount": null
+      },
+      "refresh": {
+        "minCount": 5,
+        "rare": true,
+        "rarity": {
+          "medianPer6000Blocks": 46,
+          "windowCounts": [
+            46,
+            64,
+            43
+          ],
+          "basis": "blocks 3,740,181-3,758,180 in three 6,000-block windows; calls matched by entry point, other types by shape"
+        }
       }
     },
     {
@@ -390,7 +481,21 @@
           3758180
         ],
         "familyCount": null
+      },
+      "refresh": {
+        "minCount": 5,
+        "rare": true,
+        "rarity": {
+          "medianPer6000Blocks": 3,
+          "windowCounts": [
+            3,
+            5,
+            2
+          ],
+          "basis": "blocks 3,740,181-3,758,180 in three 6,000-block windows; calls matched by entry point, other types by shape"
+        }
       }
     }
-  ]
+  ],
+  "refreshRule": "A preset refreshes from its own family: at >= 50 transactions in the weekly window, or >= 5 for families that are rare by nature (median under 50 per 6,000 blocks). Below that it is carried forward: shape measured on its source date, priced at today's parameters."
 }

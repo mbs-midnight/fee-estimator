@@ -9,7 +9,9 @@ export const THRESHOLDS = {
   exactVsChargedP99: 0.001,        // Transaction.fees() vs charged, relative
   exactVsChargedMax: 0.005,
   minTransactions: 300,            // excluding DUST-spend-only transactions
-  minFamily: 50,                   // a preset updates only from a family this large in the window
+  minFamily: 50,                   // a preset updates only from a family this large in the window...
+  minFamilyRare: 5,                // ...or this large, for families rare by nature (preset.refresh.rare)
+  rareBelowPer6000: 50,            // "rare by nature": median under this per 6,000 blocks
   missingRunsAlert: 3,             // weekly runs with zero family members before an issue
   maxDecodeErrors: 0,
   // Weekly churn: publish new presets only past these.
@@ -100,9 +102,9 @@ export function gate(summary, t = THRESHOLDS) {
 // The same fee checks over one family's rows, for a family about to update a
 // preset. This is the per-family minimum: a family updates only with at least
 // minFamily members that all pass.
-export function familyGate(rows, t = THRESHOLDS) {
+export function familyGate(rows, t = THRESHOLDS, min = t.minFamily) {
   const failures = [];
-  if (rows.length < t.minFamily) failures.push(`${rows.length} transactions (need ${t.minFamily})`);
+  if (rows.length < min) failures.push(`${rows.length} transactions (need ${min})`);
   const ok = rows.filter((r) => /^\d+$/.test(r.exactFee ?? ''));
   if (ok.length < rows.length) failures.push(`${rows.length - ok.length} without Transaction.fees`);
   const mve = Math.max(0, ...ok.map((r) => Math.abs(Number(BigInt(r.modelFee) - BigInt(r.exactFee)))));
@@ -119,12 +121,14 @@ const DIMS = ['read_time', 'compute_time', 'block_usage', 'bytes_written', 'byte
 const fmtN = (n) => n.toLocaleString('en-US');
 
 // Weekly preset update, family by family (each preset is pinned to a family).
-//   >= minFamily members in the window: the family must pass familyGate; its
+//   >= the preset's threshold (refresh.minCount: 50, or 5 for families rare by
+//     nature) in the window: the family must pass familyGate; its
 //     median-fee transaction replaces the preset only if the fee, at the same
 //     price and factors, moves > presetFeeChange. A preset that was carried
 //     forward goes back to measured.
-//   < minFamily: the preset keeps its committed values and original source and
-//     is marked carried forward. Zero members for missingRunsAlert consecutive
+//   below it: the preset keeps its committed values and original source and
+//     is marked carried forward. "Missing" means zero members (not merely below
+//     the threshold); zero for missingRunsAlert consecutive
 //     runs raises an alert (an issue), never a swap.
 // `state` carries missing-run counts between runs (kept on the heartbeat
 // branch, so counting doesn't cause commits).
@@ -144,9 +148,11 @@ export function updatePresets(committed, rows, state, { price, factors, now, win
     const fam = byFamily.get(p.familyKey) ?? [];
     const prev = prevState[p.id] ?? { missingRuns: 0 };
     const n = fam.length;
-    const entry = { id: p.id, family: p.familyLabel, count: n };
-    if (n >= t.minFamily) {
-      const g = familyGate(fam, t);
+    // Per-preset threshold: rare-by-nature families refresh from fewer members.
+    const min = p.refresh?.minCount ?? (p.refresh?.rare ? t.minFamilyRare : t.minFamily);
+    const entry = { id: p.id, family: p.familyLabel, count: n, min };
+    if (n >= min) {
+      const g = familyGate(fam, t, min);
       if (!g.pass) {
         failures.push(`${p.id} (${p.familyLabel}): ${g.failures.join('; ')}`);
         entry.action = 'family gate failed';
@@ -174,7 +180,7 @@ export function updatePresets(committed, rows, state, { price, factors, now, win
         const { carriedSince, ...rest } = p.status;
         p.status = { ...rest, state: 'measured', reconfirmedAt: now };
         entry.action = 'back to measured (within 2%)';
-        reasons.push(`${p.id}: family back to ${n} (>= ${t.minFamily}), within 2%`);
+        reasons.push(`${p.id}: family back to ${n} (>= ${min}), within 2%`);
       } else {
         entry.action = 'kept (within 2%)';
       }
@@ -183,7 +189,7 @@ export function updatePresets(committed, rows, state, { price, factors, now, win
       const missingRuns = n === 0 ? (prev.missingRuns ?? 0) + 1 : 0;
       if (p.status?.state !== 'carried') {
         p.status = { ...(p.status ?? {}), state: 'carried', carriedSince: now };
-        reasons.push(`${p.id}: carried forward (${n} in window, need ${t.minFamily})`);
+        reasons.push(`${p.id}: carried forward (${n} in window, need ${min})`);
       }
       entry.action = 'carried forward';
       entry.missingRuns = missingRuns;

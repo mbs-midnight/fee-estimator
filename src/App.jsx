@@ -40,9 +40,13 @@ const sourceDominant = (p) => {
   return f ? Object.keys(f).reduce((a, b) => (f[a] >= f[b] ? a : b)) : null;
 };
 const isCarried = (p) => p.status?.state === 'carried';
+// Every preset's fee is computed at today's parameters; only its shape (the
+// five cost fractions) comes from the source transaction.
+const shapeDate = (p) => (p.source.time ? fDay(p.source.time) : `block ${p.source.height.toLocaleString('en-US')}`);
 const sourceLabel = (p) => (isMainnet(p)
-  ? `mainnet #${p.source.height.toLocaleString('en-US')}${p.source.time ? `, ${fDay(p.source.time)}` : ''}${isCarried(p) ? ' (carried forward)' : ''}`
+  ? `shape measured ${shapeDate(p)} (mainnet #${p.source.height.toLocaleString('en-US')}), priced today${isCarried(p) ? '; carried forward' : ''}`
   : `built on ${p.source.net}, priced at mainnet parameters`);
+const carriedTitle = (p) => `Fewer than ${p.refresh?.minCount ?? 50} transactions of this family in the latest weekly window, so its shape is kept from ${shapeDate(p)}. The fee is still computed at today's parameters.`;
 
 const PRICE_SCENARIOS = [
   ...(PARAMS.priceAboveFloor ? [{ id: 'live', label: `Live (${PARAMS.overallPrice.toFixed(2)})`, mult: PARAMS.overallPrice / PARAMS.minBlockPrice,
@@ -446,14 +450,14 @@ export default function App() {
         <h2>The shapes, measured</h2>
         <div className="scroll">
           <table className="plain">
-            <thead><tr><th>Shape</th><th>Source</th><th className="num">Bytes</th><th className="num">Written</th><th className="num">Fee at floor, this regime</th><th className="num">Mainnet charged</th></tr></thead>
+            <thead><tr><th>Transaction</th><th>Source</th><th className="num">Bytes</th><th className="num">Written</th><th className="num">Fee at floor, this regime</th><th className="num">Mainnet charged</th></tr></thead>
             <tbody>
               {PRESETS.map((p) => (
                 <tr key={p.id}>
                   <td>{p.label}</td>
                   <td className="muted">
-                    {isMainnet(p) ? `mainnet #${p.source.height.toLocaleString('en-US')}${p.source.time ? `, ${fDay(p.source.time)}` : ''}` : sourceLabel(p)}
-                    {isCarried(p) && <span className="tag tag-muted" title="Fewer than 50 transactions in this family in the latest weekly window: values carried forward from the source block.">carried forward</span>}
+                    {isMainnet(p) ? <>shape measured {shapeDate(p)}, priced today</> : sourceLabel(p)}
+                    {isCarried(p) && <span className="tag tag-muted" title={carriedTitle(p)}>carried forward</span>}
                   </td>
                   <td className="num">{p.source.bytes.toLocaleString('en-US')}</td>
                   <td className="num">{p.source.bytesWritten.toLocaleString('en-US')}</td>

@@ -83,14 +83,19 @@ calls), or a shape key otherwise (`transfer:1in-2out:guaranteed`,
 `shielded:1in-2out:fallible`, `deploy`). Weekly, a preset updates only from its
 own family:
 
-- **≥ 50 transactions in the window:** the family must pass the same fee checks
-  on its own rows (the per-family gate). Its median-fee transaction replaces the
-  preset if the fee, at the same price and factors, moves more than 2%.
-- **Fewer than 50:** the preset keeps its committed values and original source
-  block and date. It's marked *carried forward* in `presets.json` and in the
-  page's shapes table.
-- **No transactions at all for 3 weekly runs in a row:** an issue opens
-  ("Preset family missing"). The preset is never swapped automatically.
+- **At or above the preset's threshold in the window:** 50 transactions, or 5
+  for families that are rare by nature (median under 50 per 6,000 blocks in the
+  calibration scans: transfer, shielded transfer, contract-to-contract call,
+  event call, deploy). The family must pass the same fee checks on its own rows
+  (the per-family gate). Its median-fee transaction replaces the preset if the
+  fee, at the same price and factors, moves more than 2%.
+- **Below the threshold:** the preset keeps its shape (the five cost fractions)
+  and original source block and date, and is marked *carried forward*. Its fee
+  is still computed at today's parameters; the page says "shape measured
+  *date*, priced today".
+- **Missing** means zero transactions, not merely below the threshold. After 3
+  weekly runs in a row with zero, an issue opens ("Preset family missing"). The
+  preset is never swapped automatically.
 
 The missing-run counts live in `preset_state.json` on the heartbeat branch, so
 counting doesn't cause commits.

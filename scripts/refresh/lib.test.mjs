@@ -68,7 +68,8 @@ const row = (fam, written, fee, extra = {}) => ({
 const frac = (w) => ({ read_time: 0.002, compute_time: 0.004, block_usage: 0.007, bytes_written: w / 50000, bytes_churned: 0.0003 });
 const committed = () => ({ blockLimits: lim, presets: [
   { id: 'big', familyKey: 'call:A/x', familyLabel: 'x', frac: frac(340), source: { height: 1, time: '2026-12-01T00:00:00Z' }, status: { state: 'measured' } },
-  { id: 'rare', familyKey: 'deploy', familyLabel: 'deploy', frac: frac(23000), source: { height: 2, time: '2026-12-02T00:00:00Z' }, status: { state: 'measured' } },
+  { id: 'rare', familyKey: 'deploy', familyLabel: 'deploy', frac: frac(23000), source: { height: 2, time: '2026-12-02T00:00:00Z' }, status: { state: 'measured' }, refresh: { minCount: 50, rare: false } },
+  { id: 'c2c', familyKey: 'call:B/y+C/z', familyLabel: 'y + z', frac: frac(10), source: { height: 3, time: '2026-12-03T00:00:00Z' }, status: { state: 'measured' }, refresh: { minCount: 5, rare: true } },
 ] });
 const opts = { price: 10, factors: W, now: '2026-12-08T05:17:00Z', window: [1000, 6999] };
 
@@ -97,8 +98,25 @@ test('updatePresets: under 50 carries forward with the original source; 3 empty 
   let r;
   for (let k = 0; k < 3; k++) { r = updatePresets(committed(), [], state, opts); state = r.state; }
   assert.equal(r.state.presets.rare.missingRuns, 3);
-  assert.deepEqual(r.alerts.map((a) => a.id).sort(), ['big', 'rare']);
+  assert.deepEqual(r.alerts.map((a) => a.id).sort(), ['big', 'c2c', 'rare']);
   assert.equal(r.presets.presets.find((p) => p.id === 'rare').source.height, 2);
+});
+
+test('updatePresets: a rare-by-nature family refreshes from 5; below 5 it carries; missing means zero', () => {
+  const four = Array.from({ length: 4 }, (_, i) => row('call:B/y+C/z', 900, 9e14 + i));
+  const r4 = updatePresets(committed(), four, {}, opts);
+  const e4 = r4.perPreset.find((p) => p.id === 'c2c');
+  assert.equal(e4.action, 'carried forward');
+  assert.equal(e4.min, 5);
+  assert.equal(r4.state.presets.c2c.missingRuns, 0, 'four members is below threshold, not missing');
+  const five = Array.from({ length: 5 }, (_, i) => row('call:B/y+C/z', 900, 9e14 + i));
+  const r5 = updatePresets(committed(), five, {}, opts);
+  const p5 = r5.presets.presets.find((p) => p.id === 'c2c');
+  assert.equal(r5.perPreset.find((p) => p.id === 'c2c').action, 'updated');
+  assert.equal(p5.source.hash, five[2].hash, 'median of the five');
+  // a common family with 5 members still carries
+  assert.equal(updatePresets(committed(), Array.from({ length: 5 }, (_, i) => row('call:A/x', 900, 9e14 + i)), {}, opts)
+    .perPreset.find((p) => p.id === 'big').action, 'carried forward');
 });
 
 test('updatePresets: a carried preset whose family returns goes back to measured', () => {

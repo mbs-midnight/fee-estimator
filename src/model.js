@@ -92,15 +92,72 @@ export function blocksToMultiply(factor, fullness, a = PRICE_ADJUSTMENT_A) {
 export const PEAK_ERRORS = {
   peaksExceedDaily: 'Your peaks add up to more transactions than your daily total.',
   peaksExceedDay: 'Your peaks last more than 24 hours a day.',
+  peakDayBelowPeak: 'Your peak day has fewer transactions than its peak hours.',
+  peakDayExceedsCycle: 'Your peak day has more transactions than your daily total allows between peaks.',
 };
-export function checkPeak({ txPerDay, peakTxPerHour, peakHours, peaksPerDay }) {
-  const hours = Math.max(peakHours, 0) * Math.max(peaksPerDay, 0);
+// peakDayTx: transactions on the day that contains a peak, peak hours included.
+// Optional; null/undefined means peak tx/h x peak hours (no extra activity).
+// It can't be below the peak itself, nor above what the daily total supplies
+// between one peak and the next (a whole day when peaks are daily or more often).
+export function checkPeak({ txPerDay, peakTxPerHour, peakHours, peaksPerDay, peakDayTx }) {
+  const peaks = Math.max(peaksPerDay, 0);
+  const hours = Math.max(peakHours, 0) * peaks;
   if (hours > 24 * (1 + 1e-9)) return { code: 'peaksExceedDay', message: PEAK_ERRORS.peaksExceedDay };
   if (Math.max(peakTxPerHour, 0) * hours > txPerDay * (1 + 1e-9)) return { code: 'peaksExceedDaily', message: PEAK_ERRORS.peaksExceedDaily };
+  if (peakDayTx != null && peaks > 0) {
+    const peakTx = Math.max(peakTxPerHour, 0) * Math.max(peakHours, 0);
+    if (peakDayTx < peakTx * (1 - 1e-9)) return { code: 'peakDayBelowPeak', message: PEAK_ERRORS.peakDayBelowPeak };
+    if (peakDayTx > txPerDay * Math.max(1, 1 / peaks) * (1 + 1e-9)) return { code: 'peakDayExceedsCycle', message: PEAK_ERRORS.peakDayExceedsCycle };
+  }
   return null;
 }
 
-export function budget({ rows, price, factors, dust, bufferPct, nightUsd, peakTxPerHour, peakHours, inflightSeconds, utxosPerWallet = 1, peaksPerDay = 1 }) {
+// ---- reservoir over a cycle -------------------------------------------------------
+// A cycle (peak to peak) as segments [{ hours, burn }] (burn in DUST per hour).
+// With N NIGHT the reservoir holds N x cap and refills at N x g per hour; in steady
+// state it is full somewhere in the cycle, so its lowest point is N x cap minus the
+// largest deficit (burn - N x g x hours) over any stretch of at most one cycle. The
+// deficit is linear inside a segment, so only stretches between segment boundaries
+// need checking.
+function stretches(segments) {
+  const n = segments.length, cycle = segments.reduce((a, x) => a + x.hours, 0), out = [];
+  for (let i = 0; i < n; i++) {
+    let hours = 0, burn = 0;
+    for (let k = 0; k < n; k++) {
+      const seg = segments[(i + k) % n];
+      hours += seg.hours; burn += seg.burn * seg.hours;
+      if (hours > cycle * (1 + 1e-12)) break;
+      out.push({ start: i, count: k + 1, hours, burn });
+    }
+  }
+  return out;
+}
+// Smallest N whose full reservoir covers every stretch: N >= burn / (cap + g x hours).
+export function nightForCycle(segments, capPerNight, genPerNightPerHour) {
+  return stretches(segments).reduce((m, x) => Math.max(m, x.burn / (capPerNight + genPerNightPerHour * x.hours)), 0);
+}
+// The stretch that drains the reservoir most at a given N, and how long it takes
+// to refill afterwards (Infinity if it doesn't refill before the stretch recurs).
+export function worstStretch(segments, genPerHour) {
+  let worst = { deficit: 0, hours: 0, start: 0, count: 0 };
+  for (const x of stretches(segments)) {
+    const deficit = x.burn - genPerHour * x.hours;
+    if (deficit > worst.deficit * (1 + 1e-9) + 1e-12) worst = { ...x, deficit };
+  }
+  if (worst.deficit <= 0) return { ...worst, refillHours: 0, refillPerHour: genPerHour - (segments[0]?.burn ?? 0), gapHours: Infinity };
+  const n = segments.length, cycle = segments.reduce((a, x) => a + x.hours, 0);
+  const gapHours = cycle - worst.hours;
+  let left = worst.deficit, t = 0, refillHours = Infinity;
+  for (let k = 0; k < n - worst.count; k++) {
+    const seg = segments[(worst.start + worst.count + k) % n], net = genPerHour - seg.burn;
+    if (net > 0 && left <= net * seg.hours * (1 + 1e-9) + 1e-12) { refillHours = t + Math.min(left / net, seg.hours); break; }
+    left -= net * seg.hours; t += seg.hours;
+  }
+  const next = segments[(worst.start + worst.count) % n];
+  return { ...worst, refillHours, refillPerHour: genPerHour - next.burn, gapHours };
+}
+
+export function budget({ rows, price, factors, dust, bufferPct, nightUsd, peakTxPerHour, peakHours, inflightSeconds, utxosPerWallet = 1, peaksPerDay = 1, peakDayTx = null }) {
   const { capPerNight: DUST_CAP_PER_NIGHT, perNightPerDay: DUST_PER_NIGHT_PER_DAY } = dustRates(dust);
   const priced = rows.map((r) => {
     const fee = feeDust(r.frac, price, factors);
@@ -113,14 +170,18 @@ export function budget({ rows, price, factors, dust, bufferPct, nightUsd, peakTx
   // it when full can never pay it, whatever the average.
   const maxFee = priced.filter((r) => r.txPerDay > 0).reduce((m, r) => Math.max(m, r.fee), 0);
   // Inconsistent peak inputs: no sizing at all, rather than a number built on them.
-  const peakError = checkPeak({ txPerDay, peakTxPerHour, peakHours, peaksPerDay });
+  const peakError = checkPeak({ txPerDay, peakTxPerHour, peakHours, peaksPerDay, peakDayTx });
   if (peakError) return { valid: false, error: peakError, txPerDay, peakTxPerDay: Math.max(peakTxPerHour, 0) * Math.max(peakHours, 0) * Math.max(peaksPerDay, 0) };
 
   // ---- sizing ----------------------------------------------------------------
   // The peak is PART OF the daily total: rows' txPerDay already include the peak
-  // transactions; the peak inputs only say how they bunch up. So the day splits
-  // into peak hours (peakHours x peaksPerDay) at the peak rate, and off-peak hours
-  // carrying the rest of the daily burn.
+  // transactions; the peak inputs only say how they bunch up. One cycle runs from
+  // a peak to the next (24 / peaksPerDay hours) and carries txPerDay per day:
+  //   - the peak: peakHours at peakTxPerHour;
+  //   - by default every other hour of the cycle at one even off-peak rate;
+  //   - with peakDayTx set (and peaks less often than daily), the rest of the
+  //     peak's day carries peakDayTx minus the peak, and the rest of the cycle
+  //     what is left. Left unset, nothing changes.
   const peaks = Math.max(peaksPerDay, 0);
   const peakHoursPerDay = Math.min(Math.max(peakHours, 0) * peaks, 24);
   const offPeakHours = 24 - peakHoursPerDay;
@@ -131,18 +192,41 @@ export function budget({ rows, price, factors, dust, bufferPct, nightUsd, peakTx
   const peakGapHours = peaks > 0 ? 24 / peaks - peakHours : Infinity;
   const genPerNightPerHour = DUST_PER_NIGHT_PER_DAY / 24;
 
-  // Three amounts of NIGHT; the recommendation is the largest, so it never
-  // triggers its own refill or reservoir warning.
-  //  1. daily burn: generation matches burn over the day, plus the buffer.
+  const cycleHours = peaks > 0 ? 24 / peaks : 24;
+  const peakTx = Math.max(peakTxPerHour, 0) * Math.max(peakHours, 0);
+  const peakDayDefault = peakTx;
+  const peakDay = peakDayTx ?? peakDayDefault;
+  const dayRestHours = Math.min(24, cycleHours) - Math.max(peakHours, 0);
+  const restOfDayBurnPerHour = peakDayTx != null && cycleHours > 24 && dayRestHours > 0
+    ? (peakDay - peakTx) * avgFee / dayRestHours : offPeakBurnPerHour;
+  const peakDayBusier = peakDayTx != null && cycleHours > 24 && restOfDayBurnPerHour > offPeakBurnPerHour * (1 + 1e-9);
+  const baseHours = cycleHours > 24 ? cycleHours - 24 : 0;
+  const cycleBurn = dailyBurn * cycleHours / 24;
+  const baseBurnPerHour = baseHours > 0
+    ? Math.max(0, cycleBurn - peakBurnPerHour * Math.max(peakHours, 0) - restOfDayBurnPerHour * dayRestHours) / baseHours : 0;
+  // Segments: the peak, the rest of its day, the rest of the cycle. With at most
+  // three segments on a loop every pair is adjacent, so the order within the day
+  // (before or after the peak) can't hide a worse stretch.
+  const segments = peaks > 0 && peakHours > 0
+    ? [
+      { hours: Math.max(peakHours, 0), burn: peakBurnPerHour },
+      { hours: dayRestHours, burn: restOfDayBurnPerHour },
+      ...(baseHours > 0 ? [{ hours: baseHours, burn: baseBurnPerHour }] : []),
+    ].filter((x) => x.hours > 0)
+    : [{ hours: 24, burn: dailyBurn / 24 }];
+
+  // Four amounts of NIGHT. The recommendation is the largest, times the safety
+  // buffer, so it never triggers its own refill or reservoir warning.
+  //  1. daily burn: generation matches burn over the day.
   const nightEquilibrium = dailyBurn / DUST_PER_NIGHT_PER_DAY;
-  const nightForBurn = nightEquilibrium * (1 + bufferPct / 100);
+  const buffer = 1 + bufferPct / 100;
+  const nightForBurn = nightEquilibrium * buffer;
   //  2. daily peaks: the reservoir drained during a peak, (peakBurn - g) x peakHours,
   //     refills within the gap at (g - offPeakBurn), g = N x genPerNightPerHour:
   //       N >= (peakBurn x peakHours + gap x offPeakBurn) / (genPerNightPerHour x (gap + peakHours)).
   //     With evenly spaced peaks this equals the daily equilibrium exactly: each
   //     peak-to-peak cycle burns 1/peaks of the day, and generation over a cycle
-  //     matches it. It could bind only for inconsistent inputs, which checkPeak()
-  //     now refuses before this point; it stays as a guard.
+  //     matches it. Kept as a guard.
   const nightForRefill = peaks > 0 && peakHours > 0 && peakBurnPerHour > 0
     ? (peakGapHours > 0
       ? (peakBurnPerHour * peakHours + peakGapHours * offPeakBurnPerHour) / (genPerNightPerHour * (peakGapHours + peakHours))
@@ -150,13 +234,16 @@ export function budget({ rows, price, factors, dust, bufferPct, nightUsd, peakTx
     : 0;
   //  3. peak size: a full reservoir must last the whole peak,
   //       N x cap >= (peakBurn - N x genPerNightPerHour) x peakHours.
-  //     A full reservoir holds about 7 days of generation, so this binds only if
-  //     one peak burns several times the whole daily total, which checkPeak() refuses.
   const nightForReservoir = peakHours > 0 && peakBurnPerHour > 0
     ? peakBurnPerHour * peakHours / (DUST_CAP_PER_NIGHT + genPerNightPerHour * peakHours)
     : 0;
-  const candidates = [['daily burn', nightForBurn], ['daily peaks', nightForRefill], ['peak size', nightForReservoir]];
-  const [sizedBy, nightRecommended] = candidates.reduce((best, c) => (c[1] > best[1] * (1 + 1e-9) ? c : best));
+  //  4. peak day: a full reservoir must last every stretch of the cycle, the whole
+  //     busy day included, counting what it generates meanwhile. Without a busier
+  //     peak day this is never more than 3 or the equilibrium.
+  const nightForPeakDay = nightForCycle(segments, DUST_CAP_PER_NIGHT, genPerNightPerHour);
+  const candidates = [['daily burn', nightEquilibrium], ['daily peaks', nightForRefill], ['peak size', nightForReservoir], ['peak day', nightForPeakDay]];
+  const [sizedBy, nightUnbuffered] = candidates.reduce((best, c) => (c[1] > best[1] * (1 + 1e-9) ? c : best));
+  const nightRecommended = nightUnbuffered * buffer;
   const reservoirDust = nightRecommended * DUST_CAP_PER_NIGHT;
   const dailyGeneration = nightRecommended * DUST_PER_NIGHT_PER_DAY;
 
@@ -166,15 +253,18 @@ export function budget({ rows, price, factors, dust, bufferPct, nightUsd, peakTx
   const rawDrain = peakBurnPerHour - generationPerHour;
   const netDrainPerHour = rawDrain > 1e-9 * Math.max(peakBurnPerHour, generationPerHour) ? rawDrain : 0;
   const burstHoursCovered = netDrainPerHour > 0 ? reservoirDust / netDrainPerHour : Infinity;
-  const peakDrain = netDrainPerHour * peakHours;
+  // What the cycle's worst stretch takes from the reservoir (the peak, or the
+  // whole peak day when it is busier), and the refill from what follows it.
+  const worst = worstStretch(segments, generationPerHour);
+  const peakDrain = worst.deficit > 1e-9 * Math.max(cycleBurn, 1e-12) ? worst.deficit : 0;
   const nightForPeak = peakDrain > 0 ? peakDrain / DUST_CAP_PER_NIGHT : 0; // NIGHT of reservoir the peak uses
-  // Refill after a peak, from generation minus the off-peak burn. With the
-  // sizing above this is always possible; the guard stays.
   const surplusPerDay = dailyGeneration - dailyBurn;
-  const refillPerHour = generationPerHour - offPeakBurnPerHour;
-  const noSurplus = peakDrain > 0 && refillPerHour <= 0;
-  const refillHours = peakDrain <= 0 ? 0 : noSurplus ? Infinity : peakDrain / refillPerHour;
-  const refillBeforeNextPeak = peakDrain <= 0 || (Number.isFinite(refillHours) && refillHours <= peakGapHours * (1 + 1e-9) + 1e-9);
+  const refillPerHour = peakDrain > 0 ? worst.refillPerHour : generationPerHour - offPeakBurnPerHour;
+  const refillHours = peakDrain <= 0 ? 0 : worst.refillHours;
+  const noSurplus = peakDrain > 0 && !Number.isFinite(refillHours);
+  const refillGapHours = peakDrain > 0 ? worst.gapHours : peakGapHours;
+  const refillBeforeNextPeak = peakDrain <= 0 || (Number.isFinite(refillHours) && refillHours <= refillGapHours * (1 + 1e-9) + 1e-9);
+  const reservoirLow = reservoirDust - peakDrain; // lowest point in steady state
 
   // Concurrency. Wallet SDK 2 books the DUST coin a transaction spends as soon as
   // it is built (dust-wallet pendingDust, tracked by the facade's transaction
@@ -213,8 +303,10 @@ export function budget({ rows, price, factors, dust, bufferPct, nightUsd, peakTx
     priced, txPerDay, dailyBurn, avgFee, maxFee,
     nightEquilibrium, nightRecommended, reservoirDust, dailyGeneration,
     surplusPerDay, noSurplus, peakGapHours, refillBeforeNextPeak, refillPerHour,
-    sizedBy, nightForBurn, nightForRefill, nightForReservoir,
+    sizedBy, nightForBurn, nightForRefill, nightForReservoir, nightForPeakDay, nightUnbuffered,
     valid: true, peakTxPerDay, offPeakBurnPerHour, peakHoursPerDay,
+    peakDay, peakDayDefault, peakDayBusier, restOfDayBurnPerHour, baseBurnPerHour, cycleHours, segments,
+    refillGapHours, reservoirLow,
     runwayDaysNoGeneration: dailyBurn > 0 ? reservoirDust / dailyBurn : Infinity,
     peakBurnPerHour, generationPerHour, netDrainPerHour, burstHoursCovered, nightForPeak, peakDrain, refillHours,
     concurrent, utxos, walletsNeeded, totalUtxos, nightPerWallet, nightPerUtxo,

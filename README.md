@@ -195,6 +195,19 @@ resumes when DUST is spent, so **NIGHT held × 0.7143 is the most DUST a sponsor
 can burn per day forever.** The infinite-runway holding is `daily_burn / 0.7143`,
 plus a buffer. A full reservoir additionally absorbs peaks above the generation rate.
 
+Peaks are part of the daily total. One cycle runs from one peak to the next: by
+default the peak hours run at the peak rate and the rest of the cycle at one even
+rate. The optional **transactions on a peak day** input describes activity that
+stays high for the rest of the day around the peak: that day carries the number
+entered, and the rest of the cycle what's left. The holding is the largest of
+four amounts, times (1 + buffer): the equilibrium; enough to refill between
+peaks; a full reservoir that lasts the peak; and a full reservoir that lasts
+every stretch of the cycle, the whole peak day included, counting its generation
+meanwhile (`nightForCycle` in `src/model.js`). The page shows which one binds.
+Peak transactions per hour sets only the concurrency. A test simulates the
+reservoir in half-hour steps across a sweep of inputs and checks it never goes
+negative at the recommended holding.
+
 Price, from `price_adjustment_function`: after each block the price is multiplied
 by `1 + logit(u)/a`, `a` = 100, `u` clamped to [0.01, 0.99]. Neutral at 50% full,
 +4.60% per block at 99%, −4.60% at 1%. No ceiling; floored at `min_block_price`.

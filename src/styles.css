@@ -165,3 +165,4 @@ details.how p { max-width: 72ch; line-height: 1.6; }
 .stat.usd .usd-price { margin-top: 0; white-space: nowrap; }
 .stat.usd .price-live { margin-top: 0; }
 .hero .stats > .stat:last-child { grid-column: 1 / -1; }
+.two.invalid input { border-color: var(--warn); outline-color: var(--warn); }

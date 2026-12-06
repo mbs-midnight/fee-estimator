@@ -236,3 +236,129 @@ test('in-flight default comes from the mainnet p90 for contract calls', () => {
   const proxy = JSON.parse(readFileSync(new URL('../data/inflight_proxy.json', import.meta.url)));
   assert.equal(p.p90S, proxy.p90S);
 });
+
+// ---- peak day --------------------------------------------------------------------
+const PEAK_DAY_EXAMPLE = () => {
+  const by = Object.fromEntries(presets.presets.map((p) => [p.id, p]));
+  return {
+    rows: [
+      { frac: by.call_light.frac, txPerDay: 178 },
+      { frac: by.shielded_transfer_2.frac, txPerDay: 271 },
+      { frac: by.call_typical.frac, txPerDay: 0.07 },
+    ],
+    price: 10, factors: FACTORS, dust: params.dust, bufferPct: 25, nightUsd: 0.04,
+    peakTxPerHour: 875, peakHours: 4, peaksPerDay: 0.0714, inflightSeconds: 42, utxosPerWallet: 10,
+  };
+};
+
+// Hour-by-hour reservoir, independent of the model's own segments: one cycle is
+// the peak (peakHours at peakTxPerHour), then the rest of that day carrying
+// peakDayTx minus the peak (only when peakDayTx is given and peaks are less often
+// than daily), then the rest of the cycle carrying what is left of the daily
+// total; with no peak day, every non-peak hour at one even rate. Steps of dt hours.
+function simulateLowest(input, N, { dt = 0.5, cycles = 3 } = {}) {
+  const b = budget(input);
+  const { capPerNight, perNightPerDay } = dustRates(input.dust);
+  const peaks = input.peaksPerDay, C = peaks > 0 ? 24 / peaks : 24, h = input.peakHours, r = input.peakTxPerHour;
+  const cycleTx = b.txPerDay * C / 24, peakTx = r * h;
+  const dayRest = Math.min(24, C) - h, withDay = input.peakDayTx != null && C > 24;
+  const restRate = withDay ? (input.peakDayTx - peakTx) / dayRest : (cycleTx - peakTx) / (C - h);
+  const baseRate = withDay ? (cycleTx - input.peakDayTx) / (C - 24) : restRate;
+  const txPerHour = (t) => (t < h ? r : t < Math.min(24, C) ? restRate : baseRate);
+  const cap = N * capPerNight, gen = N * perNightPerDay / 24;
+  let R = cap, low = cap;
+  for (let c = 0; c < cycles; c++) for (let t = 0; t < C - 1e-9; t += dt) {
+    R = Math.min(cap, R + (gen - txPerHour(t + dt / 2) * b.avgFee) * dt);
+    low = Math.min(low, R);
+  }
+  return { low, cap };
+}
+
+test('peak day: the busy-day example is sized for the whole day, with the buffer on top', () => {
+  const ex = PEAK_DAY_EXAMPLE();
+  // Without a peak day the 4 h peak alone already needs more than the equilibrium,
+  // and the buffer goes on top of that.
+  const before = budget(ex);
+  assert.equal(before.sizedBy, 'peak size');
+  assert.ok(Math.abs(before.nightRecommended - before.nightForReservoir * 1.25) < 1e-9);
+  const b = budget({ ...ex, peakDayTx: 5001 });
+  assert.equal(b.valid, true);
+  assert.equal(b.sizedBy, 'peak day');
+  assert.ok(b.nightRecommended >= 393 * 1.25, `recommended ${b.nightRecommended}`);
+  assert.ok(Math.abs(b.nightRecommended - b.nightForPeakDay * 1.25) < 1e-9, 'the buffer applies to the binding constraint');
+  // The whole-day bound: start full, earn that day's generation.
+  const { capPerNight, perNightPerDay } = dustRates(params.dust);
+  assert.ok(b.nightForPeakDay >= 5001 * b.avgFee / (capPerNight + perNightPerDay) * (1 - 1e-12));
+  // ...and it is exactly enough: the reservoir bottoms out at zero with no buffer.
+  const exact = simulateLowest({ ...ex, peakDayTx: 5001 }, b.nightForPeakDay, { dt: 0.25 });
+  assert.ok(exact.low >= -1e-9 * exact.cap && exact.low < 0.02 * exact.cap, `lowest ${exact.low} of ${exact.cap}`);
+  assert.ok(simulateLowest({ ...ex, peakDayTx: 5001 }, b.nightForPeakDay * 0.98).low < 0, '2% less runs dry');
+  // The recommendation itself never runs dry.
+  assert.ok(simulateLowest({ ...ex, peakDayTx: 5001 }, b.nightRecommended).low >= 0);
+});
+
+test('peak day: left unset it changes nothing; a uniform load is unchanged', () => {
+  const ex = PEAK_DAY_EXAMPLE();
+  const unset = budget(ex);
+  assert.equal(budget({ ...ex, peakDayTx: null }).nightRecommended, unset.nightRecommended);
+  assert.equal(budget({ ...ex, peakDayTx: undefined }).nightRecommended, unset.nightRecommended);
+  assert.equal(unset.peakDay, 875 * 4, 'the default is peak tx/h x peak hours');
+  // Uniform: no peak, or a "peak" at the average rate. Equilibrium x buffer exactly.
+  const call = presets.presets.find((p) => p.id === 'call_typical');
+  const flat = { rows: [{ frac: call.frac, txPerDay: 2400 }], price: 10, factors: FACTORS, dust: params.dust, bufferPct: 25, nightUsd: 0.04, inflightSeconds: 42, utxosPerWallet: 10 };
+  for (const b of [budget({ ...flat, peakTxPerHour: 0, peakHours: 0, peaksPerDay: 0 }), budget({ ...flat, peakTxPerHour: 100, peakHours: 2, peaksPerDay: 1 }),
+    budget({ ...flat, peakTxPerHour: 100, peakHours: 2, peaksPerDay: 1, peakDayTx: 2400 })]) {
+    assert.equal(b.sizedBy, 'daily burn');
+    assert.ok(Math.abs(b.nightRecommended / (b.nightEquilibrium * 1.25) - 1) < 1e-12);
+  }
+});
+
+test('peak day: validated like the other peak inputs', () => {
+  const ex = PEAK_DAY_EXAMPLE();
+  const below = budget({ ...ex, peakDayTx: 3499 });
+  assert.equal(below.valid, false);
+  assert.equal(below.error.message, PEAK_ERRORS.peakDayBelowPeak);
+  assert.equal(below.nightRecommended, undefined);
+  assert.equal(budget({ ...ex, peakDayTx: 3500 }).valid, true, 'exactly the peak is fine');
+  // 449.07 tx/day over a cycle of 24 / 0.0714 h carries about 6,289 tx.
+  const cycleTx = 449.07 / 0.0714;
+  assert.equal(budget({ ...ex, peakDayTx: Math.floor(cycleTx) }).valid, true);
+  const over = budget({ ...ex, peakDayTx: Math.ceil(cycleTx) + 1 });
+  assert.equal(over.valid, false);
+  assert.equal(over.error.message, PEAK_ERRORS.peakDayExceedsCycle);
+  // Daily or more frequent peaks: a peak day can't exceed one day's total.
+  const call = presets.presets.find((p) => p.id === 'call_typical');
+  const daily = { rows: [{ frac: call.frac, txPerDay: 1000 }], price: 10, factors: FACTORS, dust: params.dust, bufferPct: 25, nightUsd: 0.04,
+    peakTxPerHour: 300, peakHours: 2, peaksPerDay: 1, inflightSeconds: 42, utxosPerWallet: 10 };
+  assert.equal(budget({ ...daily, peakDayTx: 1000 }).valid, true);
+  assert.equal(budget({ ...daily, peakDayTx: 1001 }).error.message, PEAK_ERRORS.peakDayExceedsCycle);
+  assert.equal(checkPeak({ txPerDay: 1000, peakTxPerHour: 300, peakHours: 2, peaksPerDay: 1, peakDayTx: 599 }).message, PEAK_ERRORS.peakDayBelowPeak);
+});
+
+test('hour-by-hour: the recommended NIGHT never lets the reservoir go negative', () => {
+  const by = Object.fromEntries(presets.presets.map((p) => [p.id, p]));
+  let checked = 0, peakDaySized = 0;
+  for (const peaksPerDay of [1 / 14, 1 / 7, 0.25, 0.5, 1, 2, 3]) for (const peakHours of [1, 2, 4]) for (const share of [0.1, 0.5, 0.9])
+    for (const dayFill of [null, 0, 0.3, 0.7, 1]) for (const bufferPct of [0, 25]) for (const mix of [['call_light', 'shielded_transfer_2'], ['call_typical', 'call_heavy_state']]) {
+      const C = 24 / peaksPerDay;
+      if (peakHours * peaksPerDay >= 24) continue;
+      const txPerDay = 1000, cycleTx = txPerDay * C / 24;
+      const peakTxPerHour = Math.min(cycleTx, txPerDay) * share / peakHours; // the peak takes a share of a day's (or cycle's) total
+      // dayFill: where the peak day sits between "just the peak" (0) and everything the cycle allows (1).
+      const peakTx = peakTxPerHour * peakHours, dayMax = txPerDay * Math.max(1, 1 / peaksPerDay);
+      const peakDayTx = dayFill == null ? null : peakTx + (Math.min(dayMax, cycleTx) - peakTx) * dayFill;
+      const input = { rows: [{ frac: by[mix[0]].frac, txPerDay: txPerDay * 0.6 }, { frac: by[mix[1]].frac, txPerDay: txPerDay * 0.4 }],
+        price: 10, factors: FACTORS, dust: params.dust, bufferPct, nightUsd: 0.04, peakTxPerHour, peakHours, peaksPerDay, peakDayTx, inflightSeconds: 42, utxosPerWallet: 10 };
+      const b = budget(input);
+      const tag = JSON.stringify({ peaksPerDay, peakHours, share, dayFill, bufferPct, mix, sizedBy: b.sizedBy });
+      assert.equal(b.valid, true, tag);
+      const { low, cap } = simulateLowest(input, b.nightRecommended);
+      assert.ok(low >= -1e-9 * cap, `reservoir went to ${low} of ${cap}: ${tag}`);
+      assert.equal(b.refillBeforeNextPeak, true, `refill warning: ${tag}`);
+      assert.equal(b.noSurplus, false, tag);
+      if (b.sizedBy === 'peak day') peakDaySized++;
+      checked++;
+    }
+  assert.ok(checked > 1000, `checked ${checked}`);
+  assert.ok(peakDaySized > 50, `the sweep reaches the new constraint (${peakDaySized} cases)`);
+});

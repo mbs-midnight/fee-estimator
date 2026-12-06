@@ -1,0 +1,260 @@
+{
+  "generatedAt": "2026-12-06T00:06:23.605Z",
+  "range": {
+    "from": 3740181,
+    "to": 3758180
+  },
+  "rows": 41731,
+  "decodeErrors": 0,
+  "status": {
+    "SUCCESS": 41731
+  },
+  "failedDropped": 0,
+  "kept": 41731,
+  "byIndexerKind": {
+    "transfer": 32140,
+    "ContractCall": 9525,
+    "ContractCall,ContractCall": 32,
+    "ContractUpdate": 23,
+    "ContractDeploy": 10,
+    "ContractCall,ContractCall,ContractCall,ContractCall,ContractCall": 1
+  },
+  "byClass": {
+    "dust_spend_only": 31779,
+    "call": 7278,
+    "call+fallible": 2190,
+    "transfer_guaranteed": 208,
+    "shielded": 153,
+    "call+event": 60,
+    "call+c2c+event": 30,
+    "maintenance": 23,
+    "deploy": 10
+  },
+  "fees": {
+    "modelVsExact": {
+      "n": 41731,
+      "max": 1.7541523789077473e-14,
+      "p99": 7.993605777301127e-15,
+      "p50": 7.993605777301127e-15
+    },
+    "modelVsExactAbsSpeck": {
+      "n": 41731,
+      "max": 2,
+      "p99": 1,
+      "p50": 1
+    },
+    "exactVsCharged": {
+      "n": 41731,
+      "max": 0.00026477630234933436,
+      "p99": 0.00016347414927686543,
+      "p50": 0
+    },
+    "exactEqualsCharged": "40866/41731",
+    "worstModelVsExact": [
+      {
+        "height": 3742235,
+        "hash": "1365f44f5707eb90",
+        "class": "call",
+        "fee": "56892800000001",
+        "exactFee": "56892800000001",
+        "modelFee": "56892800000000"
+      },
+      {
+        "height": 3755656,
+        "hash": "329cd366056131a1",
+        "class": "call",
+        "fee": "59288689321477",
+        "exactFee": "59288689321477",
+        "modelFee": "59288689321476"
+      },
+      {
+        "height": 3740211,
+        "hash": "e0755bb17a94960d",
+        "class": "call+c2c+event",
+        "fee": "81624000000001",
+        "exactFee": "81624000000001",
+        "modelFee": "81624000000000"
+      },
+      {
+        "height": 3746872,
+        "hash": "55a5c1f7ac87f0c0",
+        "class": "call+c2c+event",
+        "fee": "81624000000001",
+        "exactFee": "81624000000001",
+        "modelFee": "81624000000000"
+      },
+      {
+        "height": 3747170,
+        "hash": "01233fc49ae117eb",
+        "class": "call+c2c+event",
+        "fee": "81664000000001",
+        "exactFee": "81664000000001",
+        "modelFee": "81664000000000"
+      }
+    ],
+    "worstExactVsCharged": [
+      {
+        "height": 3749558,
+        "hash": "bf308fd6010beb28",
+        "class": "call+fallible",
+        "fee": "229304077348572",
+        "exactFee": "229364791634286",
+        "modelFee": "229364791634286"
+      },
+      {
+        "height": 3757899,
+        "hash": "48df0c2c75b29d8d",
+        "class": "call+fallible",
+        "fee": "232458945868991",
+        "exactFee": "232519601994287",
+        "modelFee": "232519601994287"
+      },
+      {
+        "height": 3754570,
+        "hash": "295b9b9ebeb2a5b3",
+        "class": "call+fallible",
+        "fee": "237171891212927",
+        "exactFee": "237232597835324",
+        "modelFee": "237232597835324"
+      },
+      {
+        "height": 3740189,
+        "hash": "6da38fded7560956",
+        "class": "call+fallible",
+        "fee": "237201830671429",
+        "exactFee": "237262544957143",
+        "modelFee": "237262544957143"
+      },
+      {
+        "height": 3740693,
+        "hash": "09225dc11eba7676",
+        "class": "call+fallible",
+        "fee": "240990619533043",
+        "exactFee": "241051325539751",
+        "modelFee": "241051325539751"
+      }
+    ]
+  },
+  "prices": {
+    "overall": {
+      "n": 41731,
+      "max": 10.059370767157468,
+      "p99": 10,
+      "p50": 10
+    },
+    "writeOverRead": {
+      "n": 41731,
+      "max": 4,
+      "p99": 4,
+      "p50": 4
+    },
+    "blockOverRead": {
+      "n": 41731,
+      "max": 1.0371217031740247,
+      "p99": 1.014053085511989,
+      "p50": 1
+    }
+  },
+  "step2": {
+    "fallibleWriteAndDelete": 2187,
+    "perSegmentDiffersFromPooled": 0,
+    "examples": [
+      {
+        "height": 3740181,
+        "hash": "badfb1132178850dc31c878802efcab265da87b384c24a974f634d54bcb72059",
+        "class": "call+fallible",
+        "fallible": [
+          {
+            "segment": 5363,
+            "w": 758,
+            "d": 720
+          }
+        ],
+        "guaranteedSeg": [],
+        "perSegment": 38,
+        "pooled": 38,
+        "costBytesWritten": 358,
+        "fee": "244847882865715",
+        "exactFee": "244908597151429",
+        "modelFee": "244908597151429"
+      },
+      {
+        "height": 3740181,
+        "hash": "4db199de04734c6332922870dd92b419faf9f748c26e005fbe0dc892eafff9d7",
+        "class": "call+fallible",
+        "fallible": [
+          {
+            "segment": 42468,
+            "w": 5002,
+            "d": 5278
+          }
+        ],
+        "guaranteedSeg": [],
+        "perSegment": 0,
+        "pooled": 0,
+        "costBytesWritten": 448,
+        "fee": "304703661628572",
+        "exactFee": "304764375914286",
+        "modelFee": "304764375914286"
+      },
+      {
+        "height": 3740185,
+        "hash": "b6032a8951ed29585d2fe7d2b25aca346af0092a0d55f4ec7acdac30ba96db3e",
+        "class": "call+fallible",
+        "fallible": [
+          {
+            "segment": 42096,
+            "w": 758,
+            "d": 720
+          }
+        ],
+        "guaranteedSeg": [],
+        "perSegment": 38,
+        "pooled": 38,
+        "costBytesWritten": 358,
+        "fee": "244848570028572",
+        "exactFee": "244909284314286",
+        "modelFee": "244909284314286"
+      },
+      {
+        "height": 3740189,
+        "hash": "6da38fded75609565cee7ee43e3d96ce543d8b3fc7243ba03db020b33ccf7b06",
+        "class": "call+fallible",
+        "fallible": [
+          {
+            "segment": 14241,
+            "w": 758,
+            "d": 720
+          }
+        ],
+        "guaranteedSeg": [],
+        "perSegment": 38,
+        "pooled": 38,
+        "costBytesWritten": 358,
+        "fee": "237201830671429",
+        "exactFee": "237262544957143",
+        "modelFee": "237262544957143"
+      },
+      {
+        "height": 3740194,
+        "hash": "7de7cb0bef9534ca373f52a83376985c22658080f50d68bbc1a297c479a20c6d",
+        "class": "call+fallible",
+        "fallible": [
+          {
+            "segment": 34646,
+            "w": 1798,
+            "d": 1708
+          }
+        ],
+        "guaranteedSeg": [],
+        "perSegment": 90,
+        "pooled": 90,
+        "costBytesWritten": 410,
+        "fee": "271835885714286",
+        "exactFee": "271835885714286",
+        "modelFee": "271835885714286"
+      }
+    ]
+  },
+  "errorSamples": []
+}

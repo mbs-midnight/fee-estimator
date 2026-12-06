@@ -11,18 +11,38 @@ const presets = JSON.parse(readFileSync(new URL('./presets.json', import.meta.ur
 test('DUST constants match the ledger', () => {
   assert.equal(DUST_CAP_PER_NIGHT, 5);
   assert.ok(Math.abs(DUST_PER_NIGHT_PER_DAY - 0.7142688) < 1e-6);
-  assert.ok(Math.abs(TIME_TO_CAP_S / 86400 - 7.0) < 0.001);
+  assert.equal(TIME_TO_CAP_S, 604815); // dust.rs div_ceil
 });
 
-test('fee model reproduces every preset’s charged fee within 2.5%', () => {
+test('fee model reproduces every preset’s mainnet-charged fee within 2.5%', () => {
+  // Each preset is priced at the parameters its source transaction was charged
+  // at (its parent block's overall_price and factors), and compared with the fee
+  // the chain charged. Presets built off mainnet (source.net !== 'mainnet') carry
+  // no charged fee and are checked against Transaction.fees() instead.
+  assert.ok(presets.presets.length > 0);
   for (const p of presets.presets) {
-    const modeled = feeDust(p.frac, 10, presets.feeFactors);
-    const charged = Number(p.source.feeSpeck) / SPECKS_PER_DUST;
-    // Mainnet transactions were charged at the ledger-8 floor (1 SPECK), so only
-    // stagenet sources can be compared.
-    if (p.source.net !== 'stagenet') continue;
-    const err = Math.abs(modeled / charged - 1);
-    assert.ok(err < 0.025, `${p.id}: modeled ${modeled} vs charged ${charged} (${(err * 100).toFixed(2)}%)`);
+    const modeled = feeDust(p.frac, p.source.price, p.source.factors);
+    const reference = Number(p.source.feeSpeck ?? p.source.exactFeeSpeck) / SPECKS_PER_DUST;
+    assert.ok(reference > 0, `${p.id}: no reference fee`);
+    const err = Math.abs(modeled / reference - 1);
+    assert.ok(err < 0.025, `${p.id}: modeled ${modeled} vs charged ${reference} (${(err * 100).toFixed(2)}%)`);
+  }
+});
+
+test('presets carry the ledger-9 parameters and both factor regimes', () => {
+  const { params, feeFactors, feeRegimes } = presets;
+  assert.equal(params.minBlockPrice, 10);
+  assert.equal(params.costDimensionMinRatio, 0.25);
+  assert.deepEqual(feeRegimes.map((r) => r.id).sort(), ['block', 'write']);
+  assert.deepEqual(feeFactors, feeRegimes.find((r) => r.current).factors);
+  // At the clamp: every non-dominant factor is min_ratio x the dominant one,
+  // normalized to average 1 (4/7 and 16/7).
+  for (const r of feeRegimes) {
+    const f = Object.values(r.factors);
+    const max = Math.max(...f);
+    assert.ok(Math.abs(f.reduce((a, b) => a + b, 0) / 4 - 1) < 1e-12, `${r.id}: factors do not average 1`);
+    for (const x of f) if (x !== max) assert.ok(Math.abs(x / max - params.costDimensionMinRatio) < 1e-12, `${r.id}: not at clamp`);
+    assert.equal(r.factors[r.dominant], max);
   }
 });
 
@@ -39,9 +59,10 @@ test('budget: 1,000 light calls a day at the ledger-9 floor', () => {
     rows: [{ frac: call.frac, txPerDay: 1000 }], price: 10, factors: presets.feeFactors,
     bufferPct: 0, nightUsd: 0.02, peakTxPerHour: 100, peakHours: 1, inflightSeconds: 30,
   });
-  assert.ok(Math.abs(b.avgFee - 0.2003) < 0.001);
-  assert.ok(Math.abs(b.dailyBurn - 200.3) < 1);
-  assert.ok(Math.abs(b.nightEquilibrium - 200.3 / DUST_PER_NIGHT_PER_DAY) < 1);
+  // call_light is a mainnet call charged 0.202927 DUST at price 10 (write-dominant clamp).
+  assert.ok(Math.abs(b.avgFee - 0.2029) < 0.0005);
+  assert.ok(Math.abs(b.dailyBurn - 202.9) < 0.5);
+  assert.ok(Math.abs(b.nightEquilibrium - 284.1) < 1);
   assert.equal(b.walletsNeeded, 1);
 });
 
@@ -56,4 +77,27 @@ test('concurrency: wallets = ceil(in-flight / UTXOs per wallet)', () => {
   assert.equal(ten.walletsNeeded, 3);
   assert.equal(ten.totalUtxos, 30);
   assert.ok(Math.abs(ten.nightPerUtxo - one.nightPerWallet) < 1e-9);
+});
+
+test('UTXO warnings: peak coverage vs one-fee hard limit', () => {
+  const call = presets.presets.find((p) => p.id === 'call_typical');
+  const base = { rows: [{ frac: call.frac, txPerDay: 1000 }], price: 10, factors: presets.feeFactors,
+    bufferPct: 25, nightUsd: 0.02, peakTxPerHour: 300, peakHours: 2, inflightSeconds: 30, utxosPerWallet: 10 };
+  // Default page state: each UTXO regenerates less than a fee between turns, but
+  // its full reservoir easily covers its share of a 2 h peak. No warning.
+  const d = budget(base);
+  assert.ok(d.utxoRegenPerTurn < d.avgFee);
+  assert.equal(d.utxoPeakAtRisk, false);
+  assert.equal(d.utxoTooSmall, false);
+  assert.ok(Math.abs(d.utxoPeakSpend - 2 * (300 / d.totalUtxos) * d.avgFee) < 1e-9);
+
+  // A long, heavy peak spread over few UTXOs drains them: at risk, but each
+  // reservoir still holds more than one fee.
+  const long = budget({ ...base, peakTxPerHour: 3000, peakHours: 48, inflightSeconds: 1, utxosPerWallet: 1 });
+  assert.equal(long.utxoPeakAtRisk, true);
+  assert.equal(long.utxoTooSmall, false);
+
+  // Hard limit: so many UTXOs that each reservoir is below one fee.
+  const tiny = budget({ ...base, rows: [{ frac: call.frac, txPerDay: 1 }], utxosPerWallet: 10000 });
+  assert.equal(tiny.utxoTooSmall, true);
 });

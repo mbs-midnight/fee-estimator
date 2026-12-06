@@ -1,54 +1,73 @@
 # NIGHT Estimator
 
 How much NIGHT does a DApp have to hold to sponsor its users' DUST fees
-indefinitely? This is the third version of the estimator, and the first one
-built on measured data rather than a handful of explorer readings.
+indefinitely? This is the third version of the estimator, recalibrated on
+ledger-9 mainnet.
 
-Predecessors: `../night-estimator` (the deployed v1 at night-estimator.vercel.app,
-five calibration points), `../fee-estimator` (Compact fee benchmarks) and
-`../fee-estimator-2` (indexer probe, fleet monitor, capacity planner).
+> **Version stamp.** Ledger 9 (9.1.0.x), decoded with `@midnightntwrk/ledger-v9`
+> 1.0.2. Parameters as of mainnet block 3,758,107 (5 December 2026): price at
+> `min_block_price` (10); factors at the `cost_dimension_min_ratio` clamp, write
+> dominant since 22 November 2026. Governance can change any of these
+> parameters. `data/mainnet_params.json` has the full dump.
+
+Predecessors: `../night-estimator` (v1 at night-estimator.vercel.app, superseded),
+`../fee-estimator` (Compact fee benchmarks) and `../fee-estimator-2` (indexer
+probe, fleet monitor, capacity planner).
 
 ## What changed from v1
 
 | | v1 (night-estimator) | v3 (this) |
 |---|---|---|
 | Fee model | two tiers, 0.30 / ~0.67 DUST, +0.004 per write | the ledger's own formula on measured five-dimension costs |
-| Calibration | 5 explorer readings, preprod | 1,334 transactions costed with `Transaction.cost(params)` on mainnet, preview and stagenet |
-| Price | fixed multipliers per "congestion level" (4×, 10×) | the actual controller: `1 + logit(fullness)/100` per block, floor of 10 on ledger 9 |
+| Calibration | 5 explorer readings, preprod | 41,731 ledger-9 mainnet transactions costed with `Transaction.cost(params)` and compared with the fee each was charged |
+| Price | fixed multipliers per "congestion level" (4×, 10×) | the actual controller: `1 + logit(fullness)/100` per block, floor of 10 |
 | Block size | 200,000 B | 1,000,000 B (live parameter; the 200,000 was the genesis default) |
-| Transfers | 0.30 DUST | 0.26 DUST guaranteed segment, 0.55 DUST fallible segment — the segment doubles the write cost |
-| Contract calls | "±3% regardless of complexity" | 0.12 – 1.16 DUST on stagenet; state writes, not the proof, drive the spread |
+| Transfers | 0.30 DUST | 0.26 DUST |
+| Contract calls | "±3% regardless of complexity" | 0.08 – 3.49 DUST across the mainnet call presets; state writes, not the proof, drive the spread |
 
 ## Run
 
 ```bash
 npm install
-npm run test       # fee model reproduces every stagenet preset within 2.5%
+npm test           # every preset's modeled fee vs what mainnet charged (2.5% bar; all match to 0.0001%)
 npm run dev        # http://localhost:5173
 npm run build      # dist/ for Vercel or any static host
 ```
 
 ## Data
 
-`data/*.jsonl` holds every regular transaction in the last 6,000 blocks of each
-network on 3 September 2026, rebuilt with the matching ledger library
-(`@midnight-ntwrk/ledger-v8` for mainnet and preview, `@midnightntwrk/ledger-v9`
-for stagenet) and costed against that network's live `ledgerParameters`. Each
-row carries the five absolute costs, their fraction of the block limits, the fee
-the chain charged, and the block height and hash.
+Mainnet access goes through Blockfrost: the Midnight-hosted mainnet indexer was
+retired on 9 October 2026. Put `BLOCKFROST_PROJECT_ID=<Midnight Mainnet project id>`
+in `.env.mainnet` (git-ignored).
 
-`npm run presets` rebuilds `src/presets.json` from that data. Each preset is one
-real transaction (or the median of a family), stored as five fractions of the
-block limits. The fee is never stored; `src/model.js` computes it at run time
-from the fractions and the chosen price, so the price scenario re-prices every
-preset consistently.
+```bash
+npm run preflight          # ~6 requests: endpoint, schema, ledger-v9 decode of the tip and of a recent tx
+npm run netparams          # live ledgerParameters -> data/mainnet_params.json (add -- --boundary to find the ledger-9 boundary)
+npm run param-history      # one sample every 400 blocks since the upgrade -> data/mainnet_param_history.json
+npm run scan -- FROM TO    # cost every tx in a block range -> data/scan/ (resumable, git-ignored)
+npm run analyze            # merge, drop FAILURE, report -> data/mainnet_l9_summary.json
+npm run presets            # -> src/presets.json, data/mainnet_l9_cited.jsonl
+```
 
-The scan scripts that produced the data live in `../load-test`
-(`decompose_v8.mjs`, `stagenet/decompose_all.mjs`, `netparams.mjs`).
+Each scanned transaction gets three fees: what the chain charged (the indexer's
+fee, taken from applying the transaction to the ledger), `Transaction.fees()` at
+its parent block's parameters, and `feeDust()` from `src/model.js` on the cost
+fractions. Over blocks 3,740,181–3,758,180: model vs `fees()` within 2 SPECK
+everywhere; `fees()` vs charged identical for 40,866 of 41,731, at most 0.026%
+apart for the rest.
+
+Each preset is one real mainnet transaction, the median-fee member of a family,
+stored as five fractions of the block limits plus the price and factors it was
+charged at. The fee is never stored; `src/model.js` computes it at run time, so
+the price scenario re-prices every preset consistently.
+
+The ledger-8 and pre-9.1 stagenet data that v3 was first built on is in
+`data/archive/`, with the September presets, and is not used.
 
 ## The model
 
-Fee, from `base-crypto/src/cost_model.rs`:
+Fee, from `base-crypto/src/cost_model.rs` (`FeePrices::overall_cost`) on the
+`ledger-9` branch:
 
 ```
 fee_DUST = overall_price × ( max(f_read·read, f_compute·compute, f_size·size)
@@ -56,41 +75,59 @@ fee_DUST = overall_price × ( max(f_read·read, f_compute·compute, f_size·size
 ```
 
 with every cost a fraction of its block limit (2.000 s, 2.000 s, 1,000,000 B,
-50,000 B, 50,000,000 B). The four factors were 0.571 / 0.571 / 0.574 / 2.284 on
-stagenet at block 305,299; they drift slowly, and treating them as fixed is why
-modeled and charged fees differ by up to about 2%.
+50,000 B, 50,000,000 B). Ledger 9.1.0.1 nets each segment's writes against its
+own deletions, but it does so inside `Transaction::cost()`, before segments are
+summed, so the formula above applied to `cost()` is exact.
+
+The four factors average 1 and sit at the `cost_dimension_min_ratio` clamp
+(0.25): whichever dimension the network is filling is priced at 4× the others,
+16/7 against 4/7. That has been state writes since 22 November 2026, and was
+block space from 8 to 22 November. The page lets you switch between the two.
 
 DUST, from `ledger/src/dust.rs`: one NIGHT backs 5 DUST of capacity and
 generates 8,267 SPECK per STAR per second, i.e. 0.7143 DUST per NIGHT per day;
-an empty reservoir fills in 7.0 days. Generation stops at the cap and resumes
-when DUST is spent, so **NIGHT held × 0.7143 is the most DUST a sponsor can burn
-per day forever.** The infinite-runway holding is `daily_burn / 0.7143`, plus a
-buffer. A full reservoir additionally absorbs peaks above the generation rate.
+an empty reservoir fills in 604,815 s (7.0 days). Generation stops at the cap and
+resumes when DUST is spent, so **NIGHT held × 0.7143 is the most DUST a sponsor
+can burn per day forever.** The infinite-runway holding is `daily_burn / 0.7143`,
+plus a buffer. A full reservoir additionally absorbs peaks above the generation rate.
 
 Price, from `price_adjustment_function`: after each block the price is multiplied
-by `1 + logit(u)/100`, `u` clamped to [0.01, 0.99]. Neutral at 50% full,
-+4.60% per block at 99%, −4.60% at 1%. No ceiling. Ledger 9 adds a
-`min_block_price` of 10; ledger 8 (mainnet, preview today) has a floor of
-5.42×10⁻¹⁸, which is why every mainnet transaction costs 1 SPECK.
+by `1 + logit(u)/a`, `a` = 100, `u` clamped to [0.01, 0.99]. Neutral at 50% full,
++4.60% per block at 99%, −4.60% at 1%. No ceiling; floored at `min_block_price`.
+The 2×–10× scenarios scale the price only. The factors are already at their 4×
+limit (`update_from_fullness`, `cost_model.rs:384–400`: every factor is raised to
+at least `min_ratio` × the largest, then all four are rescaled to average 1), so
+more of the same traffic raises only the price. Fees move beyond these scenarios
+only if the network starts filling a different resource.
 
-## Two things the estimator says that v1 did not
+## What the estimator says
 
-- **Mainnet sponsorship is free today.** Every transaction costs 1 SPECK. The
-  estimator prices at the ledger-9 floor of 10 because that is what stagenet
-  charges now and what mainnet will charge after the upgrade.
+- **Mainnet sponsorship costs real DUST.** Mainnet has run ledger 9 since
+  6 November 2026 (block 3,346,139) and has sat at or within 1% of the floor price of 10 since.
+  A typical contract call costs about 0.27 DUST.
+- **The fallible segment no longer doubles the write cost.** v3 measured 0.26
+  vs 0.55 DUST for the same transfer in the guaranteed and fallible segments on
+  pre-9.1 stagenet. On mainnet the same entry point costs the same in either
+  segment (`leave`: identical bytes written, 0.996×). Mainnet has no
+  fallible-segment transfers to compare directly.
 - **Concurrency is UTXO count, not wallet count.** The wallet SDK tracks
   pending DUST per DUST UTXO, and each NIGHT UTXO backs one DUST UTXO, so a
   wallet can have as many transactions in flight as it has NIGHT UTXOs.
-  Verified on stagenet (2026-09-11): a wallet with 6 DUST coins pre-proved 6
-  transactions before submitting any, pending rising by one per build. Two
-  caveats the estimator surfaces: each UTXO pays fees only from its own DUST,
-  so it must hold more than one fee; and the balancer selects the smallest
-  coin first and drains crumbs into every build, so UTXOs should be equal-sized.
+  Verified on stagenet (2026-09-11) with Wallet SDK 1.x; not yet re-verified on
+  Wallet SDK 2, which mainnet requires.
+
+## Holding NIGHT for DUST
+
+NIGHT generates DUST only once registered. cNIGHT on Cardano registers on
+Cardano. NIGHT held on Midnight needs a `registerNightUtxosForDustGeneration`
+transaction. The cNIGHT to Midnight NIGHT bridge has shipped but is switched off
+until governance enables it.
 
 ## Limits
 
 Ledger-level costs only. Proving time, proof-server capacity and mempool ingest
-(measured at 1.9 tx/s for a single client on preview) are not modeled beyond
-the "seconds in flight" input. The per-dimension fee factors are a snapshot.
-The heavy-state and mainnet-call presets come from mainnet, where they were
-charged 1 SPECK; their floor-price fee is modeled, not observed.
+are not modeled beyond the "seconds in flight" input, whose help text cites
+stagenet timings from before proof server 9.0. DUST registration, fallible
+transfers and batch payouts have no ledger-9 mainnet example yet and are not
+among the presets. Ledger 8 had a price floor of 5.4×10⁻¹⁸, which is why every
+mainnet transaction cost 1 SPECK before the upgrade; that is history now.

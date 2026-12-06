@@ -1,5 +1,54 @@
 {
-  "generatedAt": "2026-09-03T22:33:36.830Z",
+  "generatedAt": "2026-12-06T00:06:23.825Z",
+  "ledger": "ledger 9 (9.1.0.x); decoded with @midnightntwrk/ledger-v9 1.0.2",
+  "params": {
+    "network": "mainnet",
+    "height": 3758107,
+    "timestamp": "2026-12-05T23:22:24.000Z",
+    "overallPrice": 10,
+    "minBlockPrice": 10,
+    "priceAdjustmentA": 100,
+    "costDimensionMinRatio": 0.25,
+    "costModelFactors": {
+      "validation_factor": 0.25,
+      "guaranteed_factor": 1,
+      "fallible_factor": 1
+    },
+    "liveFactors": {
+      "read": 0.5714285714285714,
+      "compute": 0.5714285714285714,
+      "block": 0.5714285714285714,
+      "write": 2.2857142857142856
+    },
+    "regime": {
+      "statement": "price at min_block_price; factors at the cost_dimension_min_ratio clamp, write dominant (since 2026-11-22)",
+      "priceAtFloor": "1031 of 1031 samples (every 400 blocks from 3346139 to 3758478); in the 41,731 scanned transactions, 5 were priced above the floor (max 10.059)",
+      "factorRegimes": [
+        {
+          "dominant": "write",
+          "fromHeight": 3346539,
+          "from": "2026-11-06T21:34Z",
+          "samples": 53,
+          "samplesExactlyAtClamp": 0
+        },
+        {
+          "dominant": "block",
+          "fromHeight": 3368539,
+          "from": "2026-11-08T11:11Z",
+          "samples": 482,
+          "samplesExactlyAtClamp": 247
+        },
+        {
+          "dominant": "write",
+          "fromHeight": 3561339,
+          "from": "2026-11-22T05:05Z",
+          "samples": 493,
+          "samplesExactlyAtClamp": 289
+        }
+      ],
+      "note": "The clamp pins every factor except the dominant one at cost_dimension_min_ratio (0.25) of the dominant, then all four are normalized to average 1: 4/7 and 16/7. Which dimension dominates has changed once since the upgrade."
+    }
+  },
   "dims": [
     "read_time",
     "compute_time",
@@ -15,171 +64,156 @@
     "bytes_churned": 50000000
   },
   "feeFactors": {
-    "read": 0.5710097498159541,
-    "compute": 0.5710097498159541,
-    "block": 0.5739415011042756,
-    "write": 2.2840389992638164
+    "read": 0.5714285714285714,
+    "compute": 0.5714285714285714,
+    "block": 0.5714285714285714,
+    "write": 2.2857142857142856
   },
+  "feeRegimes": [
+    {
+      "id": "write",
+      "label": "Write-dominant",
+      "from": "2026-11-22",
+      "to": null,
+      "fromHeight": 3561339,
+      "dominant": "write",
+      "factors": {
+        "read": 0.5714285714285714,
+        "compute": 0.5714285714285714,
+        "block": 0.5714285714285714,
+        "write": 2.2857142857142856
+      },
+      "current": true
+    },
+    {
+      "id": "block",
+      "label": "Block-usage-dominant",
+      "from": "2026-11-08",
+      "to": "2026-11-22",
+      "fromHeight": 3368539,
+      "dominant": "block",
+      "factors": {
+        "read": 0.5714285714285714,
+        "compute": 0.5714285714285714,
+        "block": 2.2857142857142856,
+        "write": 0.5714285714285714
+      },
+      "current": false
+    }
+  ],
   "counts": {
-    "mainnet": 112,
-    "preview": 648,
-    "stagenet": 574
+    "mainnet": 41731,
+    "range": [
+      3740181,
+      3758180
+    ],
+    "byClass": {
+      "dust_spend_only": 31779,
+      "call+fallible": 2190,
+      "call": 7278,
+      "shielded": 153,
+      "transfer_guaranteed": 208,
+      "call+c2c+event": 30,
+      "call+event": 60,
+      "maintenance": 23,
+      "deploy": 10
+    }
   },
   "presets": [
     {
       "id": "transfer_guaranteed",
-      "label": "Unshielded transfer (guaranteed segment)",
+      "label": "Unshielded transfer",
       "group": "transfer",
       "source": {
         "net": "mainnet",
-        "height": 2424126,
-        "hash": "a93301c057965b99487a5f9d98c0bb36e406d62ae5ee91f39710921b9c48f46a",
-        "bytes": 3806,
+        "height": 3746203,
+        "hash": "e3b7cea4254f8515956eef9ef005bbf0af164d2cbedd1812911864c58548ffb8",
+        "bytes": 3817,
         "bytesWritten": 500,
         "kind": "transfer",
-        "feeSpeck": "1"
+        "class": "transfer_guaranteed",
+        "feeSpeck": "260861485714286",
+        "exactFeeSpeck": "260861485714286",
+        "price": 10,
+        "factors": {
+          "read": 0.5714285714285714,
+          "compute": 0.5714285714285714,
+          "block": 0.5714285714285714,
+          "write": 2.2857142857142856
+        }
       },
       "frac": {
         "read_time": 0.0018275,
         "compute_time": 0.002734690352,
-        "block_usage": 0.003739,
+        "block_usage": 0.003749,
         "bytes_written": 0.01,
-        "bytes_churned": 0.00047544000000000004
+        "bytes_churned": 0.00047544
       },
-      "note": "1 input, 2 outputs, one DUST spend. The shape the mainnet wallet builds."
-    },
-    {
-      "id": "transfer_fallible",
-      "label": "Unshielded transfer (fallible segment)",
-      "group": "transfer",
-      "source": {
-        "net": "stagenet",
-        "height": 298837,
-        "hash": "0330c772979857f133d925158aa0cef3f20e57f473720e3adca11a1130099e38",
-        "bytes": 3820,
-        "bytesWritten": 1068,
-        "kind": "transfer",
-        "feeSpeck": "547784041700596"
-      },
-      "frac": {
-        "read_time": 0.0027624999999999998,
-        "compute_time": 0.006609530543999999,
-        "block_usage": 0.0037519999999999997,
-        "bytes_written": 0.02136,
-        "bytes_churned": 0.00095352
-      },
-      "note": "Same transfer built in the fallible segment, as the preview and stagenet wallets do. Writes twice as much state."
-    },
-    {
-      "id": "batch_payout_40",
-      "label": "Batch payout, 40 recipients",
-      "group": "transfer",
-      "source": {
-        "net": "stagenet",
-        "height": 299800,
-        "hash": "8d14986079b092b9cff3534f6de2bca992d7576d886dd5d822d616f8ef01bd82",
-        "bytes": 4185,
-        "bytesWritten": 15216,
-        "kind": "transfer",
-        "feeSpeck": "7561954397901111"
-      },
-      "frac": {
-        "read_time": 0.0215475,
-        "compute_time": 0.059152716056000004,
-        "block_usage": 0.004117,
-        "bytes_written": 0.30432,
-        "bytes_churned": 0.012401120000000002
-      },
-      "recipients": 40,
-      "note": "4 inputs to 40 outputs in one transaction. Fee shown per transaction; divide by 40 per recipient."
-    },
-    {
-      "id": "dust_registration",
-      "label": "DUST registration",
-      "group": "setup",
-      "source": {
-        "net": "stagenet",
-        "height": 303178,
-        "hash": "3819ddae6aafd4d9d6fbd7a2fa35488b61357a80c37f61ca696beface4fe020d",
-        "bytes": 715,
-        "bytesWritten": 536,
-        "kind": "transfer",
-        "feeSpeck": "288939768331429"
-      },
-      "frac": {
-        "read_time": 0.0031450000000000002,
-        "compute_time": 0.0054441394580000005,
-        "block_usage": 0.0006469999999999999,
-        "bytes_written": 0.01072,
-        "bytes_churned": 0.00056008
-      },
-      "note": "One-time per NIGHT UTXO before it can generate DUST. 1 input, 1 output."
+      "note": "1 input, 2 outputs, one DUST spend, guaranteed segment. Median of 69 such transfers."
     },
     {
       "id": "call_light",
       "label": "Contract call, light",
       "group": "contract",
       "source": {
-        "net": "stagenet",
-        "height": 304596,
-        "hash": "79f90ec30e928db303f8b84d52991034e1c3024fd8caec785820309302764784",
-        "bytes": 7157,
-        "bytesWritten": 324,
+        "net": "mainnet",
+        "height": 3750396,
+        "hash": "3d9dfd3910bba4447a9f89a9da30d7e50c4464204a4130d2f5b4b4fabe6dfe47",
+        "bytes": 7152,
+        "bytesWritten": 339,
         "kind": "ContractCall",
-        "feeSpeck": "200279867627274"
+        "class": "call",
+        "family": "qed5389e153af9297a27d5794586785",
+        "feeSpeck": "202927085714286",
+        "exactFeeSpeck": "202927085714286",
+        "price": 10,
+        "factors": {
+          "read": 0.5714285714285714,
+          "compute": 0.5714285714285714,
+          "block": 0.5714285714285714,
+          "write": 2.2857142857142856
+        }
       },
       "frac": {
-        "read_time": 0.0030345,
-        "compute_time": 0.006890310645999999,
-        "block_usage": 0.007089,
-        "bytes_written": 0.0064800000000000005,
-        "bytes_churned": 0.00050876
+        "read_time": 0.0024905,
+        "compute_time": 0.0047977109,
+        "block_usage": 0.007084,
+        "bytes_written": 0.00678,
+        "bytes_churned": 0.00032706
       },
-      "note": "The cheapest call family on stagenet: one proof, 324 B of state written."
+      "note": "The cheapest contract-call family on mainnet with at least 50 calls (entry point qed5389e153af9297a27d5794586785, 4,121 calls), which is also mainnet's busiest: 4,121 of 9,558 calls."
     },
     {
       "id": "call_typical",
       "label": "Contract call, typical",
       "group": "contract",
       "source": {
-        "net": "stagenet",
-        "height": 303262,
-        "hash": "950963b0a5b3b8567042675c8d18223d97c7190e3b9de6b63ecc275ee6ff1a33",
-        "bytes": 9645,
-        "bytesWritten": 696,
-        "kind": "ContractCall",
-        "feeSpeck": "400574592431893"
-      },
-      "frac": {
-        "read_time": 0.00493,
-        "compute_time": 0.011150224802499999,
-        "block_usage": 0.009577,
-        "bytes_written": 0.013919999999999998,
-        "bytes_churned": 0.0008302800000000001
-      },
-      "note": "Median-fee contract call across 314 third-party calls on stagenet."
-    },
-    {
-      "id": "call_mainnet",
-      "label": "Contract call, mainnet’s dominant contract",
-      "group": "contract",
-      "source": {
         "net": "mainnet",
-        "height": 2423307,
-        "hash": "a394a602cfcb947765aa204f1a5fedda648fedd75e115c2637c07ac5b2975cef",
-        "bytes": 8275,
-        "bytesWritten": 320,
+        "height": 3758114,
+        "hash": "731088fa9e54b4384f924517779ae220a972bf997d93c4e8a36877c2ecd14c63",
+        "bytes": 12888,
+        "bytesWritten": 410,
         "kind": "ContractCall",
-        "feeSpeck": "1"
+        "class": "call",
+        "family": "leave",
+        "feeSpeck": "268784457142858",
+        "exactFeeSpeck": "268784457142858",
+        "price": 10,
+        "factors": {
+          "read": 0.5714285714285714,
+          "compute": 0.5714285714285714,
+          "block": 0.5714285714285714,
+          "write": 2.2857142857142856
+        }
       },
       "frac": {
-        "read_time": 0.0025924999999999998,
-        "compute_time": 0.0049269217585000006,
-        "block_usage": 0.008208,
-        "bytes_written": 0.0064,
-        "bytes_churned": 0.00032866
+        "read_time": 0.0059075,
+        "compute_time": 0.0100230677445,
+        "block_usage": 0.01282,
+        "bytes_written": 0.0082,
+        "bytes_churned": 0.00035432
       },
-      "note": "111 of the last 112 fee-paying mainnet transactions were calls to this contract."
+      "note": "Median-fee contract call across 9,558 mainnet calls."
     },
     {
       "id": "call_heavy_state",
@@ -187,65 +221,157 @@
       "group": "contract",
       "source": {
         "net": "mainnet",
-        "height": 2424144,
-        "hash": "d9c8ef22548fd54e69228d4fed52b1b5ff64aaf72f7f28e618b1cb681712d985",
-        "bytes": 7727,
-        "bytesWritten": 5942,
+        "height": 3744866,
+        "hash": "5293536c51ae6d551c1b9eeafb3055baba90653756dfd7ccef7bb8e1a11e5aa1",
+        "bytes": 14902,
+        "bytesWritten": 7431,
         "kind": "ContractCall",
-        "feeSpeck": "1"
+        "class": "call",
+        "family": "mintShadow",
+        "feeSpeck": "3492004114285715",
+        "exactFeeSpeck": "3492004114285715",
+        "price": 10,
+        "factors": {
+          "read": 0.5714285714285714,
+          "compute": 0.5714285714285714,
+          "block": 0.5714285714285714,
+          "write": 2.2857142857142856
+        }
       },
       "frac": {
-        "read_time": 0.0051255,
-        "compute_time": 0.0154924329525,
-        "block_usage": 0.00766,
-        "bytes_written": 0.11884,
-        "bytes_churned": 0.00057684
+        "read_time": 0.0065705,
+        "compute_time": 0.0119536479245,
+        "block_usage": 0.014834,
+        "bytes_written": 0.14862,
+        "bytes_churned": 0.00044668
       },
-      "note": "A mainnet call that writes 5.9 KB of contract state. Writes, not the proof, set its fee."
+      "note": "Median of the call family that writes the most state (entry point mintShadow, 72 calls). Writes, not the proof, set its fee."
+    },
+    {
+      "id": "call_c2c",
+      "label": "Contract-to-contract call (emits an event)",
+      "group": "contract",
+      "source": {
+        "net": "mainnet",
+        "height": 3755769,
+        "hash": "c9c275a0ecd12041b00b09ac4bf1f994f289080ec51c461629323608c33b59d6",
+        "bytes": 12581,
+        "bytesWritten": 0,
+        "kind": "ContractCall,ContractCall",
+        "class": "call+c2c+event",
+        "family": "submitNative+signBidirectional",
+        "feeSpeck": "81624000000001",
+        "exactFeeSpeck": "81624000000001",
+        "price": 10,
+        "factors": {
+          "read": 0.5714285714285714,
+          "compute": 0.5714285714285714,
+          "block": 0.5714285714285714,
+          "write": 2.2857142857142856
+        }
+      },
+      "frac": {
+        "read_time": 0.004377500238,
+        "compute_time": 0.0100395921345,
+        "block_usage": 0.012513,
+        "bytes_written": 0,
+        "bytes_churned": 0.0004428
+      },
+      "note": "One contract calling another in the same transaction; the callee emits an event. Median of 30 on mainnet. Cheap because the calls delete more state than they write."
+    },
+    {
+      "id": "call_event",
+      "label": "Contract call that emits an event",
+      "group": "contract",
+      "source": {
+        "net": "mainnet",
+        "height": 3757434,
+        "hash": "b7b3a1c82c70985a90533fbff83518ae6706e2ebc9aea2323092d904cf557f75",
+        "bytes": 7755,
+        "bytesWritten": 353,
+        "kind": "ContractCall",
+        "class": "call+event",
+        "family": "respondBidirectional",
+        "feeSpeck": "212815192535538",
+        "exactFeeSpeck": "212815192535538",
+        "price": 10,
+        "factors": {
+          "read": 0.5709565448826968,
+          "compute": 0.5730211976701397,
+          "block": 0.5721960779163765,
+          "write": 2.283826179530787
+        }
+      },
+      "frac": {
+        "read_time": 0.0023375,
+        "compute_time": 0.004899971893,
+        "block_usage": 0.007687,
+        "bytes_written": 0.00706,
+        "bytes_churned": 0.00033244
+      },
+      "note": "A single call whose transcript emits an event (a ledger-9 log op). Median of 60 on mainnet."
     },
     {
       "id": "shielded_transfer_2",
       "label": "Shielded transfer, 2 outputs",
       "group": "transfer",
       "source": {
-        "net": "stagenet",
-        "height": 245591,
-        "hash": "324c4fa933b9f5230e530668c6a83246f384dae1c357dd1aefac66368bdec7ac",
-        "bytes": 71582,
-        "bytesWritten": 2528,
+        "net": "mainnet",
+        "height": 3750770,
+        "hash": "e1257185146c622ae938ba5f1e4f9dbcf04cdf92fbbbf922181971cba6d3c477",
+        "bytes": 30755,
+        "bytesWritten": 1024,
         "kind": "transfer",
-        "feeSpeck": "1633967711297970"
+        "class": "shielded",
+        "feeSpeck": "670381485714286",
+        "exactFeeSpeck": "670381485714286",
+        "price": 10,
+        "factors": {
+          "read": 0.5714285714285714,
+          "compute": 0.5714285714285714,
+          "block": 0.5714285714285714,
+          "write": 2.2857142857142856
+        }
       },
       "frac": {
-        "read_time": 0.0086275,
-        "compute_time": 0.024027823842,
-        "block_usage": 0.071514,
-        "bytes_written": 0.05056,
-        "bytes_churned": 0.00301888
+        "read_time": 0.0042075,
+        "compute_time": 0.0116728055925,
+        "block_usage": 0.030687,
+        "bytes_written": 0.02048,
+        "bytes_churned": 0.00117744
       },
-      "note": "User-created shielded token, 2 outputs. Shielded proofs are ~70 KB."
+      "note": "1 shielded input, 2 outputs, in a fallible offer. Median of 153 shielded transfers on mainnet; the proofs make them ~30 KB."
     },
     {
       "id": "deploy",
       "label": "Contract deployment",
       "group": "contract",
       "source": {
-        "net": "stagenet",
-        "height": 300301,
-        "hash": "a874e3301983445870b6ee4e426c012cc26ac2d539b7309c17ca0ebad7c71598",
-        "bytes": 22526,
-        "bytesWritten": 24380,
+        "net": "mainnet",
+        "height": 3744410,
+        "hash": "408a74431daf4807f3fed92bfa851eb4a458c00f3af0356b7a747cb5c98b2d21",
+        "bytes": 23661,
+        "bytesWritten": 23077,
         "kind": "ContractDeploy",
-        "feeSpeck": "11329751628321248"
+        "class": "deploy",
+        "feeSpeck": "10691357485714286",
+        "exactFeeSpeck": "10691357485714286",
+        "price": 10,
+        "factors": {
+          "read": 0.5714285714285714,
+          "compute": 0.5714285714285714,
+          "block": 0.5714285714285714,
+          "write": 2.2857142857142856
+        }
       },
       "frac": {
         "read_time": 0.0018275,
         "compute_time": 0.002722527288,
-        "block_usage": 0.022458,
-        "bytes_written": 0.4876,
+        "block_usage": 0.023593,
+        "bytes_written": 0.46154,
         "bytes_churned": 0.00030864
       },
-      "note": "Median of 99 stagenet deployments. Writes roughly its own size into state."
+      "note": "Median of 10 mainnet deployments. Ledger 9.1.0.1 charges each deploy for its full initial state."
     }
   ]
 }

@@ -108,3 +108,4 @@ footer .stamp { margin: 0 0 6px; }
 .banner { margin-top: 14px; padding: 10px 14px; border-radius: 8px; font-size: .86rem; line-height: 1.45; border: 1px solid #f3c27a; background: #fff6e8; color: #6b3d00; }
 .banner-source_unavailable, .banner-schema_mismatch, .banner-upgrade_detected { border-color: #e7a19a; background: #fdeeec; color: #7a1d12; }
 .tag-muted { font-family: var(--mono); font-size: .62rem; text-transform: uppercase; letter-spacing: .06em; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--rule); color: var(--ink-3); margin-left: 6px; white-space: nowrap; }
+.banner-unconfirmed { border-color: var(--rule); background: var(--panel); color: var(--ink-2); }

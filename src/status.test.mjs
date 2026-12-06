@@ -55,3 +55,24 @@ test('calibration line: from presets.json, latest refresh and its window', () =>
   assert.equal(calibrationLine(P), 'Fees modeled from 3 measured mainnet transaction shapes, last refreshed 14 Dec 2026 (blocks 3,800,000–3,805,999); each checked against the fee mainnet charged.');
   assert.doesNotMatch(calibrationLine(P), /carried/);
 });
+
+import { UNCONFIRMED_DAYS } from './status.js';
+
+test('backstop: no heartbeat + build stamp older than 30 days shows the soft banner', () => {
+  const later = Date.parse(params.timestamp) + (UNCONFIRMED_DAYS + 1) * 86400000;
+  const b = banner(null, params, later);
+  assert.equal(b.kind, 'unconfirmed');
+  assert.equal(b.text, 'Couldn’t confirm these figures are current. Parameters were last updated 5 Dec 2026.');
+});
+
+test('backstop: no heartbeat + recent build stamp shows nothing; still loading shows nothing', () => {
+  assert.equal(banner(null, params, Date.parse(params.timestamp) + (UNCONFIRMED_DAYS - 1) * 86400000), null);
+  assert.equal(banner(undefined, params, Date.parse(params.timestamp) + 90 * 86400000), null, 'loading is not a failed fetch');
+});
+
+test('backstop: a loaded heartbeat never triggers it, whatever its contents', () => {
+  const later = Date.parse(params.timestamp) + 90 * 86400000;
+  assert.notEqual(banner(hb({ lastOkAt: new Date(later - 3600000).toISOString() }), params, later)?.kind, 'unconfirmed');
+  assert.notEqual(banner({}, params, later)?.kind, 'unconfirmed', 'even an empty heartbeat object');
+  assert.notEqual(banner(hb({ status: 'source_unavailable', failingSince: '2027-01-31T00:00:00Z' }), params, later)?.kind, 'unconfirmed');
+});

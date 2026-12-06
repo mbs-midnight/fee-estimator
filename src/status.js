@@ -7,6 +7,7 @@
 
 export const HEARTBEAT_URL = 'https://raw.githubusercontent.com/mbs-midnight/fee-estimator/heartbeat/last_checked.json';
 export const STALE_DAYS = 3;
+export const UNCONFIRMED_DAYS = 30; // backstop when no heartbeat can be loaded
 
 const day = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 
@@ -18,10 +19,20 @@ export function dataAsOf(heartbeat, params) {
 }
 
 // Which banner to show, if any. Classified failures show at once; anything
-// else only once the last good check is more than STALE_DAYS old. With no
-// heartbeat at all (fetch failed), no banner: the page can't tell.
+// else only once the last good check is more than STALE_DAYS old.
+// heartbeat: undefined while loading (no banner), null if it couldn't be
+// loaded. Then only a soft backstop: if the build-time parameter snapshot is
+// more than UNCONFIRMED_DAYS old. (A shorter window would false-alarm: the
+// snapshot date moves only on a material parameter change.) A loaded
+// heartbeat never triggers the backstop, whatever its contents.
 export function banner(heartbeat, params, now = Date.now()) {
-  if (!heartbeat) return null;
+  if (heartbeat === undefined) return null;
+  if (heartbeat === null) {
+    if (now - Date.parse(params.timestamp) > UNCONFIRMED_DAYS * 86400000) {
+      return { kind: 'unconfirmed', text: `Couldn’t confirm these figures are current. Parameters were last updated ${day(params.timestamp)}.` };
+    }
+    return null;
+  }
   const figures = day(dataAsOf(heartbeat, params).time);
   const since = day(heartbeat.failingSince ?? heartbeat.checkedAt);
   switch (heartbeat.status) {

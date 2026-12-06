@@ -31,7 +31,7 @@ function page(search) {
   const peakPanel = html.slice(html.indexOf('Peak load'));
   const peakField = /<input type="number"[^>]*\svalue="([^"]*)"/.exec(peakPanel)[1]; // the first field: peak tx per hour
   const note = /<p class="line peak-note"[^>]*>([^<]*)<\/p>/.exec(html);
-  return { night: Number(night), peakPerHour: Number(peakField), note: note ? decode(note[1]) : null };
+  return { night: Number(night), peakTxPerHour: Number(peakField), note: note ? decode(note[1]) : null };
 }
 
 test('page = API for tx=call_light:200 with no peak given: same NIGHT, same scaled peak, same note', () => {
@@ -39,12 +39,12 @@ test('page = API for tx=call_light:200 with no peak given: same NIGHT, same scal
   const { status, body } = respond('/api/estimate?tx=call_light:200');
   assert.equal(status, 200);
   assert.equal(p.night, body.recommendedNight);
-  assert.equal(p.peakPerHour, body.inputs.peakPerHour);
+  assert.equal(p.peakTxPerHour, body.inputs.peakTxPerHour);
   assert.ok(body.notes.length === 1 && p.note === body.notes[0], `page note: ${p.note}`);
 });
 
 test('a link with inconsistent inputs opens with the error and greyed results, like the API\'s 422', () => {
-  const search = '?tx=call_light:150&peakPerHour=300';
+  const search = '?tx=call_light:150&peakTxPerHour=300';
   assert.equal(respond(`/api/estimate${search}`).status, 422);
   const html = render(pageInitial(search, { params, presets }));
   assert.match(html, /class="sticky stale"/);
@@ -52,11 +52,11 @@ test('a link with inconsistent inputs opens with the error and greyed results, l
 });
 
 test('page = API when the peak is given, when it fits, and with no inputs', () => {
-  for (const search of ['?tx=call_light:200&peakPerHour=20', '?tx=call_light:2000', '?tx=call_light:200&peakHours=1&peaksPerDay=1/7', '']) {
+  for (const search of ['?tx=call_light:200&peakTxPerHour=20', '?tx=call_light:2000', '?tx=call_light:200&peakHours=1&peakCountPerDay=1/7', '?tx=call_light:200&peakPerHour=20&peaksPerDay=1/7&utxosPerWallet=4', '']) {
     const { body } = respond(`/api/estimate${search}`);
     const p = page(search);
     assert.equal(p.night, body.recommendedNight, search);
-    assert.equal(p.peakPerHour, body.inputs.peakPerHour, search);
+    assert.equal(p.peakTxPerHour, body.inputs.peakTxPerHour, search);
     assert.equal(p.note, body.notes[0] ?? null, search);
   }
 });

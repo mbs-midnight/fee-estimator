@@ -2,7 +2,7 @@
 // parseQuery/estimate in src/estimate.js call budget() in src/model.js, on the
 // same params.json and presets.json the page is built with. No auth.
 import { createRequire } from 'node:module';
-import { parseQuery, estimate } from '../src/estimate.js';
+import { parseQuery, estimate, API_VERSION } from '../src/estimate.js';
 
 const require = createRequire(import.meta.url);
 const params = require('../src/params.json');
@@ -11,7 +11,7 @@ const presets = require('../src/presets.json');
 export function respond(url) {
   const query = new URL(url, 'https://local.invalid').searchParams;
   const { inputs, errors, notes } = parseQuery(query, { params, presets });
-  if (errors.length) return { status: 400, body: { ok: false, errors, docs: 'https://night-fee-estimator.vercel.app/sizing.md' } };
+  if (errors.length) return { status: 400, body: { ok: false, errors, apiVersion: API_VERSION, docs: 'https://night-fee-estimator.vercel.app/sizing.md' } };
   const body = estimate(inputs, { params, presets });
   body.notes = notes;
   if (process.env.VERCEL_GIT_COMMIT_SHA) body.commit = process.env.VERCEL_GIT_COMMIT_SHA.slice(0, 7);

@@ -42,7 +42,7 @@ test('built sizing.md lists every API parameter with its default, matching the p
     assert.ok(row.endsWith(`| ${p.default} |`), `${p.name} shows its default: ${row}`);
   }
   const d = defaults(params);
-  assert.ok(guide.includes(`| 300, scaled down`) && d.peakPerHour === 300);
+  assert.ok(guide.includes(`| 300, scaled down`) && d.peakTxPerHour === 300);
   // The example call works.
   const url = /Example \(worked example 2 below\): (\S+)/.exec(guide)[1];
   assert.equal(respond(url).status, 200);
@@ -58,19 +58,19 @@ test('small daily volume with no peak given: the default peak is scaled to fit, 
   const d = defaults(params);
   const r = respond('/api/estimate?tx=call_light:200');
   assert.equal(r.status, 200);
-  const expected = scaledPeak(200, d.peakHours, d.peaksPerDay);
-  assert.equal(r.body.inputs.peakPerHour, expected);
+  const expected = scaledPeak(200, d.peakHours, d.peakCountPerDay);
+  assert.equal(r.body.inputs.peakTxPerHour, expected);
   assert.equal(r.body.notes.length, 1);
   assert.match(r.body.notes[0], /third of the day's transactions/);
-  assert.ok(r.body.pageUrl.includes(`peakPerHour=${expected}`), 'the page link carries the value used');
+  assert.ok(r.body.pageUrl.includes(`peakTxPerHour=${expected}`), 'the page link carries the value used');
   assert.ok(guide.includes(`200 tx/day → ${expected}/h`), 'the doc shows the same number');
   // Reopening that link gives the same answer, with no note (the peak is now given).
   const again = respond(`/api/estimate${new URL(r.body.pageUrl).search}`);
   assert.equal(again.body.recommendedNight, r.body.recommendedNight);
   assert.equal(again.body.notes.length, 0);
   // Large enough volumes keep the page default; a given peak is never changed.
-  assert.equal(respond('/api/estimate?tx=call_light:600').body.inputs.peakPerHour, d.peakPerHour);
-  const given = respond('/api/estimate?tx=call_light:200&peakPerHour=300');
+  assert.equal(respond('/api/estimate?tx=call_light:600').body.inputs.peakTxPerHour, d.peakTxPerHour);
+  const given = respond('/api/estimate?tx=call_light:200&peakTxPerHour=300');
   assert.equal(given.status, 422);
   assert.equal(given.body.error.code, 'peaksExceedDaily');
 });

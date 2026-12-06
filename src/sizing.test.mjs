@@ -21,10 +21,10 @@ for (const ex of EXAMPLES) {
     const by = Object.fromEntries(presets.presets.map((p) => [p.id, p]));
     const i = exampleInputs(params, ex);
     const b = budget({
-      rows: i.tx.map((t) => ({ frac: by[t.presetId].frac, txPerDay: t.perDay })),
+      rows: i.tx.map((t) => ({ frac: by[t.presetId].frac, txPerDay: t.txPerDay })),
       price: params.minBlockPrice * i.priceMultiple, factors: params.scenarios.find((s) => s.id === i.regime).factors, dust: params.dust,
-      bufferPct: i.bufferPct, nightUsd: 0, peakTxPerHour: i.peakPerHour, peakHours: i.peakHours,
-      peaksPerDay: i.peaksPerDay, peakDayTx: i.peakDayTx, inflightSeconds: i.inflightSeconds, utxosPerWallet: i.utxosPerWallet,
+      bufferPct: i.bufferPct, nightUsd: 0, peakTxPerHour: i.peakTxPerHour, peakHours: i.peakHours,
+      peaksPerDay: i.peakCountPerDay, peakDayTx: i.peakDayTx, inflightSeconds: i.inflightSeconds, utxosPerWallet: i.utxoCountPerWallet,
     });
     const rows = rowsOf(ex.title);
     const expect = {
@@ -38,7 +38,7 @@ for (const ex of EXAMPLES) {
     assert.deepEqual(Object.keys(rows).sort(), Object.keys(expect).sort());
     for (const [k, v] of Object.entries(expect)) assert.equal(rows[k].v, v, k);
     assert.match(rows['Largest of 1–4'].u, new RegExp(`sized by: ${b.sizedBy}\\)`));
-    assert.match(section(ex.title), new RegExp(`peak ${i.peakPerHour} tx/h for ${i.peakHours} h`));
+    assert.match(section(ex.title), new RegExp(`peak ${i.peakTxPerHour} tx/h for ${i.peakHours} h`));
   });
 }
 

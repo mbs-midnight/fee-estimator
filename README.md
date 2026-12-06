@@ -33,16 +33,19 @@ make and what the answer must include. Then call the API, which runs the same co
 as the page:
 
 ```
-GET https://night-fee-estimator.vercel.app/api/estimate?tx=call_light:300&tx=shielded_transfer_2:200&peakPerHour=600&peakHours=3&peaksPerDay=1/14&peakDayTx=5000
+GET https://night-fee-estimator.vercel.app/api/estimate?tx=call_light:300&tx=shielded_transfer_2:200&peakTxPerHour=600&peakHours=3&peakCountPerDay=1/14&peakDayTx=5000
 ```
 
 `tx=<type>:<per day>` repeats, one per transaction type (the ids in
-`src/presets.json`); `peakPerHour`, `peakHours`, `peaksPerDay` (a fraction such as
-`1/14` works), `peakDayTx`, `inflightSeconds`, `utxosPerWallet`, `bufferPct`,
-`priceMultiple` and `regime` are optional, with the page's defaults. If
-`peakPerHour` is left out and the default peak (300/h for 2 h) is more than the
+`src/presets.json`); `peakTxPerHour`, `peakHours`, `peakCountPerDay` (a fraction
+such as `1/14` works), `peakDayTx`, `inflightSeconds`, `utxoCountPerWallet`,
+`bufferPct`, `priceMultiple` and `regime` are optional, with the page's defaults.
+The old names `peakPerHour`, `peaksPerDay` and `utxosPerWallet` are still read. If
+`peakTxPerHour` is left out and the default peak (300/h for 2 h) is more than the
 daily total, the API uses a third of the day's transactions as the peak and says
-so in `notes`. The JSON has
+so in `notes`. Every numeric field's name says its unit (`…Night`, `…Dust`,
+`…Tx`, `…Seconds`, `…Hours`, `…Days`, `…Pct`, `…Count`, `…PerFullBlock`); sizing.md has the full field
+table. The JSON has
 the recommended NIGHT, what sized it, the daily DUST burn, the fee per
 transaction type, wallets × UTXOs, warnings, the inputs as interpreted, the
 parameters with their as-of block and date, the model version and a `pageUrl`
@@ -302,6 +305,30 @@ among the presets.
 mainnet: proving time, in-flight concurrency and coin selection on Wallet SDK
 2.0.1, and how the SDK dates a DUST spend. Results and how to reproduce them:
 `data/local_measurements.md`.
+
+## Changelog
+
+- **API version 2 (December 2026).** Every numeric field in `/api/estimate`'s
+  response names its unit, so a reader can't take `constraints.dailyBurn` (NIGHT
+  needed) for DUST burned per day. Renamed: `constraints.dailyBurn`,
+  `peakRefill`, `peakReservoir`, `peakDay`, `largest` → `nightForDailyBurn`,
+  `nightForPeakRefill`, `nightForPeakReservoir`, `nightForPeakDay`,
+  `nightLargestConstraint`; `transactionsPerDay` → `txPerDay`;
+  `feePerTransaction[].perDay` and `inputs.tx[].perDay` → `txPerDay`;
+  `wallets.inFlightAtPeak`, `wallets`, `utxosPerWallet`, `totalUtxos` →
+  `txInFlightAtPeak`, `walletCount`, `utxoCountPerWallet`, `utxoCount`;
+  `parameters.overallPrice`, `minBlockPrice`, `priceUsed` →
+  `overallPriceDustPerFullBlock`, `minBlockPriceDustPerFullBlock`,
+  `priceUsedDustPerFullBlock` (a transaction pays the price × the fraction of a
+  block it uses); `reservoir.runwayDaysWithoutGeneration` keeps its name and unit
+  (days);
+  `parameters.dust.capPerNight`, `generationPerNightPerDay` → `dustCapPerNight`,
+  `dustPerNightPerDay`. Query parameters `peakPerHour`, `peaksPerDay`,
+  `utxosPerWallet` → `peakTxPerHour`, `peakCountPerDay`, `utxoCountPerWallet`; the
+  old names are still read (they are in shared links) but no longer written. The
+  response now carries `apiVersion` (`"2"`). No old response names are kept: the
+  API was a day old. The model didn't change (`modelVersion` 3.1.0).
+- **API version 1 (December 2026).** `/api/estimate` first shipped.
 
 ## History
 

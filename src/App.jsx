@@ -82,6 +82,8 @@ const PROVE_MAX_MS = Math.max(...PROVE_ROWS.map(([, m]) => m.p90Ms));
 // Midnight docs, Manage DUST: "Each NIGHT UTXO that generates DUST has one DUST UTXO", and
 // DUST from cNIGHT "come[s] from the same ledger function".
 const DOCS_DUST_UTXOS = 'https://docs.midnight.network/guides/manage-dust#dust-from-night-held-on-cardano';
+// Which constraint set the headline, for the sentence under it.
+const SIZED_BY_WHY = { 'daily peaks': 'Refilling between peaks', 'peak size': 'Lasting through the peak', 'peak day': 'Lasting through the peak day' };
 const sec = (ms) => (ms < 1000 ? `${(ms / 1000).toFixed(2)} s` : `${(ms / 1000).toFixed(1)} s`);
 const fInt = (n) => (Number.isFinite(n) ? Math.ceil(n).toLocaleString('en-US') : '∞');
 const fHours = (h) => {
@@ -189,6 +191,8 @@ export default function App() {
   const [peakTxPerHour, setPeakTxPerHour] = useState(300);
   const [peakHours, setPeakHours] = useState(2);
   const [peaksPerDay, setPeaksPerDay] = useState(1);
+  // null: not set, so the model uses peak tx/h x peak hours (no extra activity that day).
+  const [peakDayTx, setPeakDayTx] = useState(null);
   const [inflightSeconds, setInflightSeconds] = useState(PARAMS.inflightProxy?.p90S ?? 30);
   const [utxosPerWallet, setUtxosPerWallet] = useState(10);
   const [anatomyId, setAnatomyId] = useState('call_typical');
@@ -206,13 +210,13 @@ export default function App() {
 
   const plan = (factors, p) => budget({
     rows: rows.map((r) => ({ ...r, frac: byId[r.presetId].frac, recipients: byId[r.presetId].recipients })),
-    price: p, factors, dust: PARAMS.dust, bufferPct, nightUsd, peakTxPerHour, peakHours, peaksPerDay, inflightSeconds, utxosPerWallet,
+    price: p, factors, dust: PARAMS.dust, bufferPct, nightUsd, peakTxPerHour, peakHours, peaksPerDay, peakDayTx, inflightSeconds, utxosPerWallet,
   });
   const live = useMemo(() => plan(FACTORS, price),
-    [rows, price, FACTORS, bufferPct, nightUsd, peakTxPerHour, peakHours, peaksPerDay, inflightSeconds, utxosPerWallet]);
+    [rows, price, FACTORS, bufferPct, nightUsd, peakTxPerHour, peakHours, peaksPerDay, peakDayTx, inflightSeconds, utxosPerWallet]);
   // Deltas next to the headline, one per scenario axis.
-  const atCurrentResource = useMemo(() => plan(CURRENT.factors, price), [rows, price, bufferPct, nightUsd, peakTxPerHour, peakHours, peaksPerDay, inflightSeconds, utxosPerWallet]);
-  const atFloorPrice = useMemo(() => plan(FACTORS, FLOOR), [rows, FACTORS, bufferPct, nightUsd, peakTxPerHour, peakHours, peaksPerDay, inflightSeconds, utxosPerWallet]);
+  const atCurrentResource = useMemo(() => plan(CURRENT.factors, price), [rows, price, bufferPct, nightUsd, peakTxPerHour, peakHours, peaksPerDay, peakDayTx, inflightSeconds, utxosPerWallet]);
+  const atFloorPrice = useMemo(() => plan(FACTORS, FLOOR), [rows, FACTORS, bufferPct, nightUsd, peakTxPerHour, peakHours, peaksPerDay, peakDayTx, inflightSeconds, utxosPerWallet]);
   // Inconsistent peak inputs give no sizing: the results stay at the last valid
   // ones, greyed out, until the inputs are fixed.
   const lastValid = useRef(null);
@@ -356,6 +360,19 @@ export default function App() {
                 <Num value={peaksPerDay} onChange={setPeaksPerDay} min={0} step={1} />
               </Field>
             </div>
+            <div className={'two' + (stale ? ' invalid' : '')}>
+              <Field label="Transactions on a peak day"
+                hint={peakDayTx == null
+                  ? 'Optional. Default: peak tx/h × peak hours.'
+                  : peaksPerDay >= 1 ? 'Every day has a peak at this frequency, so your daily total already covers it.' : 'Every transaction that day, the peak included.'}
+                help={<>Use this when activity stays high for the rest of the day around your peak hours. Count every transaction that day, the
+                  peak included; peak transactions per hour still sets how many are in flight at once. <See to="peak-day">How the peak day is sized</See></>}>
+                <div className="price-row">
+                  <Num value={peakDayTx ?? Math.round(peakTxPerHour * peakHours)} onChange={setPeakDayTx} step={100} />
+                  {peakDayTx != null && <button type="button" className="pill price-live" onClick={() => setPeakDayTx(null)}>Use default</button>}
+                </div>
+              </Field>
+            </div>
             {stale && <p className="field-error" role="alert">{live.error.message}</p>}
             <div className="two">
               <Field label="Seconds per transaction in flight"
@@ -440,10 +457,10 @@ export default function App() {
             <div className="sub">
               Burns {fmt(result.dailyBurn)} DUST/day, generates {fmt(result.dailyGeneration)}
               {deficit ? <b> &mdash; a deficit of {fmt(-result.surplusPerDay)} DUST/day</b> : null}.
-              Equilibrium {fInt(result.nightEquilibrium)} NIGHT + {bufferPct}% buffer.
-              {result.sizedBy !== 'daily burn' && <> The peak needs more than that, so the holding is sized by the peak.</>}
+              Equilibrium {fInt(result.nightEquilibrium)} NIGHT.
+              {result.sizedBy !== 'daily burn' && <> {SIZED_BY_WHY[result.sizedBy]} needs more: {fInt(result.nightUnbuffered)} NIGHT.</>}
             </div>
-            <div className="sized-by">sized by: {result.sizedBy === 'daily burn' ? `daily burn + ${bufferPct}% buffer` : result.sizedBy}</div>
+            <div className="sized-by">sized by: {result.sizedBy} + {bufferPct}% buffer</div>
             <div className="stats">
               <div className="stat usd">
                 <div className="k">In dollars</div>
@@ -471,11 +488,11 @@ export default function App() {
               <Stat k="Peak burn" v={`${fmt(result.peakBurnPerHour)} DUST/h`} s={`vs ${fmt(result.generationPerHour)} DUST/h generated`} />
               <Stat k="Reservoir covers the peak for" v={fHours(result.burstHoursCovered)} tone={result.burstHoursCovered < peakHours ? 'warn' : 'ok'}
                 s={result.burstHoursCovered < peakHours ? `shorter than the ${peakHours} h peak` : 'longer than the peak'} />
-              <Stat k="Reservoir used by a peak" v={result.peakDrain > 0 ? `${fmt(result.peakDrain)} DUST` : '0'}
+              <Stat k={result.peakDayBusier ? 'Reservoir used by a peak day' : 'Reservoir used by a peak'} v={result.peakDrain > 0 ? `${fmt(result.peakDrain)} DUST` : '0'}
                 s={result.peakDrain > 0 ? `${fmt(100 * result.peakDrain / result.reservoirDust, 1)}% of a full reservoir` : 'generation keeps up with the peak'} />
-              <Stat k="Refill after the peak" v={result.noSurplus ? 'never' : result.refillHours > 0 ? fHours(result.refillHours) : '—'}
+              <Stat k={result.peakDayBusier ? 'Refill after the peak day' : 'Refill after the peak'} v={result.noSurplus ? 'never' : result.refillHours > 0 ? fHours(result.refillHours) : '—'}
                 tone={result.noSurplus || !result.refillBeforeNextPeak ? 'warn' : undefined}
-                s={result.noSurplus ? 'generation doesn’t exceed off-peak burn' : result.refillHours > 0 ? `from off-peak generation; next peak in ${fHours(Math.max(result.peakGapHours, 0))}` : 'nothing to refill'} />
+                s={result.noSurplus ? 'generation doesn’t exceed off-peak burn' : result.refillHours > 0 ? `from off-peak generation; next ${result.peakDayBusier ? 'peak day' : 'peak'} in ${fHours(Math.max(result.refillGapHours, 0))}` : 'nothing to refill'} />
             </div>
             {result.noSurplus && (
               <p className="line warnline" role="status">Generation doesn&rsquo;t exceed burn, so there&rsquo;s no surplus to refill the reservoir after a peak. Add a safety buffer above 0%.</p>
@@ -581,6 +598,20 @@ export default function App() {
           One NIGHT backs {DUST_CAP_PER_NIGHT} DUST of capacity and generates {DUST_PER_NIGHT_PER_DAY.toFixed(4)} DUST a day; an empty reservoir fills
           in {(TIME_TO_CAP_S / 86400).toFixed(1)} days ({TIME_TO_CAP_S.toLocaleString('en-US')} s). Generation stops at the cap and resumes as soon as DUST is spent,
           so <em>NIGHT held &times; {DUST_PER_NIGHT_PER_DAY.toFixed(3)} is the most DUST you can burn per day forever</em>, and a full reservoir absorbs bursts above that.
+        </p>
+
+        <h3 id="peak-day">Peaks and the peak day</h3>
+        <p>
+          Peaks are part of the daily total: the peak inputs only say how the day&rsquo;s transactions bunch up. One cycle runs from one peak to the next.
+          By default the peak hours run at the peak rate and every other hour of the cycle carries the rest at one even rate. When activity stays high for
+          the rest of the day around the peak, <em>transactions on a peak day</em> says so: that day carries what you enter, and the other days of the cycle
+          what&rsquo;s left of the daily total.
+        </p>
+        <p>
+          The holding is the largest of four amounts, plus the safety buffer: the equilibrium (generation matches the daily burn); enough to refill between
+          peaks; a full reservoir that lasts the peak; and a full reservoir that lasts every stretch of the cycle, the whole peak day included, counting what
+          it generates meanwhile. The line under the headline says which one sets the number. Peak transactions per hour sets only how many transactions
+          are in flight at once.
         </p>
 
         <h3 id="time-in-flight">Time in flight</h3>

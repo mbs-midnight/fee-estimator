@@ -79,6 +79,9 @@ const PROVE_ROWS = [
   ['Shielded transfer, 2 outputs', LOCAL.prove.shieldedTransfer2Outputs],
 ];
 const PROVE_MAX_MS = Math.max(...PROVE_ROWS.map(([, m]) => m.p90Ms));
+// Midnight docs, Manage DUST: "Each NIGHT UTXO that generates DUST has one DUST UTXO", and
+// DUST from cNIGHT "come[s] from the same ledger function".
+const DOCS_DUST_UTXOS = 'https://docs.midnight.network/guides/manage-dust#dust-from-night-held-on-cardano';
 const sec = (ms) => (ms < 1000 ? `${(ms / 1000).toFixed(2)} s` : `${(ms / 1000).toFixed(1)} s`);
 const fInt = (n) => (Number.isFinite(n) ? Math.ceil(n).toLocaleString('en-US') : '∞');
 const fHours = (h) => {
@@ -510,14 +513,15 @@ export default function App() {
             )}
             <Why summary="Why UTXOs, not wallets">
               <p>Wallet SDK 2 books the DUST coin a transaction spends as soon as the transaction is built, and its transaction lifecycle
-              service keeps it booked until a block spends the coin, the transaction&rsquo;s TTL passes, or it is reverted. Each registered
-              NIGHT UTXO backs one DUST coin, so a wallet can have as many transactions in flight as it has registered NIGHT UTXOs. Measured
-              with SDK {LOCAL.walletSdk} on a local devnet ({fDate(LOCAL.measuredOn)}): {LOCAL.inflight.dustCoins} coins, {LOCAL.inflight.builtAndHeld} transactions
-              built and held at once, the next refused{LOCAL.inflight.includedInOneBlock ? ', all landing in one block' : ''}.</p>
+              service keeps it booked until a block spends the coin, the transaction&rsquo;s TTL passes, or it is reverted. So a wallet can have
+              as many transactions in flight as it has DUST coins.</p>
+              <p>One DUST coin per NIGHT UTXO, and per cNIGHT UTXO held on Cardano, is what the <a href={DOCS_DUST_UTXOS} target="_blank" rel="noreferrer">Midnight
+              docs</a> state; this page doesn&rsquo;t measure it. The in-flight mechanics were measured with SDK {LOCAL.walletSdk} on a local devnet with
+              native NIGHT ({fDate(LOCAL.measuredOn)}): {LOCAL.inflight.dustCoins} coins, {LOCAL.inflight.builtAndHeld} transactions built and held at once, the
+              next refused{LOCAL.inflight.includedInOneBlock ? ', all landing in one block' : ''}. They have not yet been measured on mainnet with cNIGHT.</p>
               <p>Coin selection starts with the smallest DUST coin and adds the next smallest until the fee is covered, so a near-empty
               coin gets spent alongside a real one. Keep NIGHT UTXOs equal-sized and each above one fee. Each NIGHT UTXO must
               be <See to="holding-night">registered</See> before it generates DUST.</p>
-              <p>Not yet measured: whether each cNIGHT UTXO held on Cardano gets its own DUST coin on Midnight. That needs a mainnet test.</p>
             </Why>
           </section>
         </div>

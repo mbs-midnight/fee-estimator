@@ -3,7 +3,7 @@
 // the text, the formulas' constants and the worked example can't drift from the page.
 import { budget, feeDust, dustRates, blocksToMultiply } from './model.js';
 
-import { SITE, defaults, toQuery, budgetInput, estimate, apiParameters, scaledPeak } from './estimate.js';
+import { SITE, defaults, toQuery, budgetInput, estimate, apiParameters, scaledPeak, ALIASES, API_VERSION } from './estimate.js';
 export { SITE };
 
 const DOCS_DUST = 'https://docs.midnight.network/guides/manage-dust';
@@ -16,14 +16,90 @@ export const EXAMPLES = [
   {
     id: 'peak-day', title: 'Example 2: a busy day every two weeks',
     inputs: {
-      tx: [{ presetId: 'call_light', perDay: 300 }, { presetId: 'shielded_transfer_2', perDay: 200 }],
-      peakPerHour: 600, peakHours: 3, peaksPerDay: 1 / 14, peakDayTx: 5000,
+      tx: [{ presetId: 'call_light', txPerDay: 300 }, { presetId: 'shielded_transfer_2', txPerDay: 200 }],
+      peakTxPerHour: 600, peakHours: 3, peakCountPerDay: 1 / 14, peakDayTx: 5000,
     },
   },
 ];
 export const exampleInputs = (params, ex) => ({ ...defaults(params), ...ex.inputs });
 export const apiUrl = (params, inputs) => { const q = toQuery(inputs, params); return `${SITE}/api/estimate${q ? `?${q}` : ''}`; };
 const peaksText = (k) => (k >= 1 ? `${k} peak${k === 1 ? '' : 's'} per day` : `1 peak every ${+(1 / k).toFixed(2)} days`);
+
+// Every field /api/estimate can return, with its unit. Numeric names carry their
+// unit (Night, Dust, Speck, Tx, Seconds, Hours, Pct, Usd or Count); the few
+// unitless numbers say so. A test walks real responses and checks each field is here.
+export function responseFields() {
+  const unitless = 'none (a multiplier)';
+  return [
+    ['ok', 'true/false', 'false when the inputs are readable but inconsistent (HTTP 422)'],
+    ['recommendedNight', 'NIGHT', 'the NIGHT to hold: `constraints.nightLargestConstraint` × (1 + `bufferPct`/100)'],
+    ['sizedBy', 'text', 'the largest constraint: `daily burn`, `daily peaks`, `peak size` or `peak day`'],
+    ['constraints.nightForDailyBurn', 'NIGHT', '1. NIGHT whose generation matches the daily DUST burn'],
+    ['constraints.nightForPeakRefill', 'NIGHT', '2. NIGHT that refills what a peak drains before the next peak'],
+    ['constraints.nightForPeakReservoir', 'NIGHT', '3. NIGHT whose full reservoir lasts the peak'],
+    ['constraints.nightForPeakDay', 'NIGHT', '4. NIGHT whose full reservoir lasts the worst stretch of the cycle, the peak day included'],
+    ['constraints.nightLargestConstraint', 'NIGHT', 'the largest of 1–4, before the buffer'],
+    ['constraints.bufferPct', '%', 'the safety buffer applied to it'],
+    ['dailyDustBurn', 'DUST/day', 'DUST the transactions burn per day'],
+    ['dailyDustGeneration', 'DUST/day', 'DUST `recommendedNight` generates per day'],
+    ['txPerDay', 'tx/day', 'transactions per day, all types'],
+    ['averageFeeDust', 'DUST', 'average fee per transaction'],
+    ['feePerTransaction[].presetId', 'text', 'transaction type'],
+    ['feePerTransaction[].label', 'text', 'its name'],
+    ['feePerTransaction[].txPerDay', 'tx/day', 'its count per day'],
+    ['feePerTransaction[].feeDust', 'DUST', 'its fee'],
+    ['feePerTransaction[].dailyDust', 'DUST/day', 'its DUST burn per day'],
+    ['wallets.txInFlightAtPeak', 'tx', 'transactions in flight at once at the peak'],
+    ['wallets.walletCount', 'count', 'sponsoring wallets needed'],
+    ['wallets.utxoCountPerWallet', 'count', 'NIGHT UTXOs per wallet'],
+    ['wallets.utxoCount', 'count', 'NIGHT UTXOs in total'],
+    ['wallets.nightPerWallet', 'NIGHT', 'NIGHT in each wallet'],
+    ['wallets.nightPerUtxo', 'NIGHT', 'NIGHT in each UTXO (equal-sized)'],
+    ['wallets.dustPerUtxoWhenFull', 'DUST', "each UTXO's DUST when its reservoir is full"],
+    ['wallets.largestFeeDust', 'DUST', 'the largest fee in the mix, which each UTXO must hold'],
+    ['reservoir.fullDust', 'DUST', 'DUST held when every UTXO is full'],
+    ['reservoir.usedByWorstStretchDust', 'DUST', 'DUST the worst stretch of the cycle uses beyond what it generates'],
+    ['reservoir.refillHours', 'hours', 'hours to refill after the peak'],
+    ['reservoir.runwayHoursWithoutGeneration', 'hours', 'hours the full reservoir lasts at the average burn if generation stopped'],
+    ['warnings[].code', 'text', '`deficit`, `noSurplus`, `noRefillBeforeNextPeak`, `reservoirRunsOut`, `utxoTooSmall` or `utxoPeakAtRisk`'],
+    ['warnings[].message', 'text', 'the same warning as a sentence'],
+    ['notes[]', 'text', 'what the API assumed, such as a scaled default peak'],
+    ['inputs.tx[].presetId', 'text', 'transaction type, as read'],
+    ['inputs.tx[].label', 'text', 'its name'],
+    ['inputs.tx[].txPerDay', 'tx/day', 'its count per day'],
+    ['inputs.peakTxPerHour', 'tx/h', 'peak transactions per hour used (given, default or scaled)'],
+    ['inputs.peakHours', 'hours', 'peak length'],
+    ['inputs.peakCountPerDay', 'peaks/day', 'peaks per day (1/14: one every two weeks)'],
+    ['inputs.peakDayTx', 'tx', 'transactions on a peak day, or null'],
+    ['inputs.inflightSeconds', 's', 'seconds in flight'],
+    ['inputs.utxoCountPerWallet', 'count', 'NIGHT UTXOs per wallet'],
+    ['inputs.bufferPct', '%', 'safety buffer'],
+    ['inputs.priceMultiple', unitless, 'overall price as a multiple of the ledger minimum'],
+    ['inputs.regime', 'text', 'the resource the network is short on'],
+    ['parameters.asOfBlock', 'none (a block height)', 'mainnet block the parameters were read at'],
+    ['parameters.asOfDate', 'ISO 8601', "that block's time"],
+    ['parameters.network', 'text', '`mainnet`'],
+    ['parameters.ledger', 'text', 'ledger version'],
+    ['parameters.overallPriceDust', 'DUST', "the ledger's overall price: the fee of a transaction that uses one whole block in its binding dimension, before factors (day median)"],
+    ['parameters.minBlockPriceDust', 'DUST', 'its floor (`min_block_price`)'],
+    ['parameters.priceUsedDust', 'DUST', 'the overall price this estimate used: `minBlockPriceDust` × `priceMultiple`'],
+    ['parameters.regime', 'text', 'the regime used'],
+    ...['read', 'compute', 'block', 'write'].map((k) => [`parameters.factors.${k}`, unitless, `fee factor for ${k === 'block' ? 'block space' : k === 'write' ? 'bytes written and churned' : `${k} time`}`]),
+    ['parameters.dust.dustCapPerNight', 'DUST per NIGHT', 'DUST capacity of one NIGHT'],
+    ['parameters.dust.dustPerNightPerDay', 'DUST per NIGHT per day', 'DUST one NIGHT generates per day'],
+    ['parameters.dust.timeToCapSeconds', 's', 'time for an empty reservoir to fill'],
+    ['parameters.blockTimeSeconds', 's', 'block time'],
+    ['modelVersion', 'text', "version of the sizing method; changes when an answer's method changes"],
+    ['apiVersion', 'text', `version of the field and parameter names (now ${API_VERSION})`],
+    ['pageUrl', 'URL', 'the page with the same inputs'],
+    ['method', 'URL', 'this document'],
+    ['commit', 'text', 'the deployed commit (on the live site only)'],
+    ['error.code', 'text', 'HTTP 422 only: `peaksExceedDaily`, `peaksExceedDay`, `peakDayBelowPeak` or `peakDayExceedsCycle`'],
+    ['error.message', 'text', 'HTTP 422 only: the reason as a sentence'],
+    ['errors[]', 'text', 'HTTP 400 only: every unreadable input'],
+    ['docs', 'URL', 'HTTP 400 only: this document'],
+  ];
+}
 
 const fDate = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 export const num = (n, d = 2) => (Number.isFinite(n) ? n.toLocaleString('en-US', { minimumFractionDigits: d, maximumFractionDigits: d }) : '∞');
@@ -66,8 +142,8 @@ export function sizingMarkdown(params, presets) {
 A developer asks how much NIGHT their DApp must hold so the DUST it generates pays their users' fees on Midnight mainnet. Don't compute it by hand: call \`GET ${SITE}/api/estimate\`, which runs the same code as the page at ${SITE}/, so every assistant gives the same answer. Ask these, in order; where the developer doesn't know, use the default and say you did.
 
 1. **Does the app pay its users' fees (sponsor DUST)?** Default: yes. If not, each user's wallet pays its own fees and the app needs NIGHT only for the transactions it sends itself; size those.
-2. **Which transaction types, and how many of each per day?** One \`tx=<type>:<per day>\` per type. Types: ${presets.presets.map((p) => `\`${p.id}\` (${p.label.toLowerCase()})`).join(', ')}. Default type when unknown: \`call_typical\`. Volume: ask; there is no sensible default. (Without any \`tx\`, the API uses ${d.tx.map((t) => `${int(t.perDay)} \`${t.presetId}\``).join(' + ')} per day, only so it shows something.)
-3. **How busy is the busiest hour, for how long, and how often?** \`peakPerHour\`, \`peakHours\`, \`peaksPerDay\`. Peak transactions are part of the daily totals, not extra. Default: leave them out (see below).
+2. **Which transaction types, and how many of each per day?** One \`tx=<type>:<per day>\` per type. Types: ${presets.presets.map((p) => `\`${p.id}\` (${p.label.toLowerCase()})`).join(', ')}. Default type when unknown: \`call_typical\`. Volume: ask; there is no sensible default. (Without any \`tx\`, the API uses ${d.tx.map((t) => `${int(t.txPerDay)} \`${t.presetId}\``).join(' + ')} per day, only so it shows something.)
+3. **How busy is the busiest hour, for how long, and how often?** \`peakTxPerHour\`, \`peakHours\`, \`peakCountPerDay\`. Peak transactions are part of the daily totals, not extra. Default: leave them out (see below).
 4. **Does activity stay high for the rest of the day around the peak?** If so, \`peakDayTx\`: every transaction that day, the peak included. Default: leave it out.
 5. **Anything else they know:** seconds in flight, NIGHT UTXOs per wallet, the buffer, a fee-spike scenario. Default: leave them out.
 
@@ -79,17 +155,27 @@ A developer asks how much NIGHT their DApp must hold so the DUST it generates pa
 |---|---|---|
 ${apiParams.map((x) => `| \`${x.name}\` | ${x.meaning} | ${x.default} |`).join('\n')}
 
-**Default peak and small daily volumes.** The default peak, ${d.peakPerHour} tx/h for ${d.peakHours} h ${d.peaksPerDay === 1 ? 'once a day' : `${d.peaksPerDay} times a day`}, needs at least ${int(d.peakPerHour * d.peakHours * d.peaksPerDay)} transactions a day. When \`peakPerHour\` is left out and that default is more than the daily total, the API sets the peak to a third of the day's transactions: peakPerHour = daily total ÷ (3 × peakHours × max(peaksPerDay, 1)), e.g. 200 tx/day → ${scaledPeak(200, d.peakHours, d.peaksPerDay)}/h for ${d.peakHours} h. The response says so in \`notes\`, and \`pageUrl\` carries the value used. A \`peakPerHour\` you give is never changed; if the peaks then add up to more than the daily total, the API answers 422.
+**Older parameter names.** ${Object.entries(ALIASES).map(([o, n]) => `\`${o}\` (now \`${n}\`)`).join(', ')} are still read, so older links work; giving both names is an error.
+
+**Default peak and small daily volumes.** The default peak, ${d.peakTxPerHour} tx/h for ${d.peakHours} h ${d.peakCountPerDay === 1 ? 'once a day' : `${d.peakCountPerDay} times a day`}, needs at least ${int(d.peakTxPerHour * d.peakHours * d.peakCountPerDay)} transactions a day. When \`peakTxPerHour\` is left out and that default is more than the daily total, the API sets the peak to a third of the day's transactions: peakTxPerHour = daily total ÷ (3 × peakHours × max(peakCountPerDay, 1)), e.g. 200 tx/day → ${scaledPeak(200, d.peakHours, d.peakCountPerDay)}/h for ${d.peakHours} h. The response says so in \`notes\`, and \`pageUrl\` carries the value used. A \`peakTxPerHour\` you give is never changed; if the peaks then add up to more than the daily total, the API answers 422.
 
 Example (worked example 2 below): ${apiUrl(params, ex2)}
 
-The response has \`recommendedNight\`, \`sizedBy\`, \`constraints\`, \`dailyDustBurn\`, \`feePerTransaction\`, \`wallets\`, \`reservoir\`, \`warnings\`, \`notes\`, the \`inputs\` as interpreted, the \`parameters\` with their as-of block and date, \`modelVersion\`, and \`pageUrl\`, which opens the page with the same inputs. Unreadable inputs: HTTP 400 listing every problem. Inconsistent peak inputs: HTTP 422 with the reason.
+Unreadable inputs: HTTP 400 listing every problem. Inconsistent peak inputs: HTTP 422 with the reason.
+
+### Response fields
+
+Every numeric field's name says its unit: \`night…\`/\`…Night\` is NIGHT to hold, \`…Dust\` is DUST, \`…Tx\` transactions, \`…Seconds\`, \`…Hours\`, \`…Pct\`, \`…Count\`. \`constraints.nightForDailyBurn\` is the NIGHT needed for the daily burn, not the burn itself (that is \`dailyDustBurn\`).
+
+| Field | Unit | Meaning |
+|---|---|---|
+${responseFields().map(([f, u, m]) => `| \`${f}\` | ${u} | ${m} |`).join('\n')}
 
 ### What the answer must include
 
 - **The NIGHT to hold** (\`recommendedNight\`) and **what sized it** (\`sizedBy\`: daily burn, daily peaks, peak size or peak day, with the ${d.bufferPct}% buffer on top), and the \`pageUrl\` link. Mention any \`notes\` and \`warnings\`.
 - **Dollars**, only if the developer gives a NIGHT price or you have a current one: recommendedNight × price, with the price's date. Don't guess a price.
-- **Wallets × NIGHT UTXOs** (\`wallets.wallets\` × \`wallets.utxosPerWallet\`), equal-sized at \`wallets.nightPerUtxo\` NIGHT each. One transaction can be in flight per UTXO.
+- **Wallets × NIGHT UTXOs** (\`wallets.walletCount\` × \`wallets.utxoCountPerWallet\`), equal-sized at \`wallets.nightPerUtxo\` NIGHT each. One transaction can be in flight per UTXO.
 - **Registration.** NIGHT generates DUST only once registered to a DUST address: cNIGHT on Cardano is registered with a Cardano transaction (stake key → DUST address); NIGHT on Midnight with a \`registerNightUtxosForDustGeneration\` transaction. See ${DOCS_DUST}.
 - **Timing.** Midnight acts on a Cardano registration or cNIGHT move after a stability delay of about 12 hours. Each NIGHT UTXO's DUST then grows from zero to its cap over about ${(timeToCapS / 86400).toFixed(0)} days (${int(timeToCapS)} s): generation covers daily burn from the start, but the reservoir that absorbs peaks is only full after about a week.
 - **Splitting cNIGHT.** Registering cNIGHT moves the wallet's cNIGHT into one UTXO, so it supports one transaction in flight. For more, split it into equal UTXOs at an address with the registered stake key.
@@ -148,7 +234,7 @@ ${EXAMPLES.map((e) => {
   const by = Object.fromEntries(presets.presets.map((p) => [p.id, p]));
   return `### ${e.title}
 
-Inputs: ${inputs.tx.map((t) => `${int(t.perDay)} × ${by[t.presetId].label.toLowerCase()} per day`).join(', ')}; peak ${int(inputs.peakPerHour)} tx/h for ${inputs.peakHours} h, ${peaksText(inputs.peaksPerDay)}${inputs.peakDayTx != null ? `; ${int(inputs.peakDayTx)} transactions on a peak day` : ''}; ${inputs.inflightSeconds} s in flight; ${inputs.utxosPerWallet} NIGHT UTXOs per wallet; ${inputs.bufferPct}% buffer; overall price ${ex.price}, current factors.
+Inputs: ${inputs.tx.map((t) => `${int(t.txPerDay)} × ${by[t.presetId].label.toLowerCase()} per day`).join(', ')}; peak ${int(inputs.peakTxPerHour)} tx/h for ${inputs.peakHours} h, ${peaksText(inputs.peakCountPerDay)}${inputs.peakDayTx != null ? `; ${int(inputs.peakDayTx)} transactions on a peak day` : ''}; ${inputs.inflightSeconds} s in flight; ${inputs.utxoCountPerWallet} NIGHT UTXOs per wallet; ${inputs.bufferPct}% buffer; overall price ${ex.price}, current factors.
 
 API: ${apiUrl(params, inputs)}
 
@@ -175,7 +261,7 @@ Read ${SITE}/sizing.md first: its first section says what to ask the developer, 
 
 ## API
 
-- [GET /api/estimate](${SITE}/api/estimate?tx=call_light:300&tx=shielded_transfer_2:200&peakPerHour=600&peakHours=3&peaksPerDay=1/14&peakDayTx=5000): the estimate as JSON, same code as the page. No auth, CORS open. Parameters (all optional): ${apiParameters(params).map((x) => `${x.name} (default ${x.default.replace(/`/g, '')})`).join('; ')}. The parameter table and what to ask first are in sizing.md.
+- [GET /api/estimate](${apiUrl(params, exampleInputs(params, EXAMPLES[1]))}): the estimate as JSON, same code as the page. No auth, CORS open. Parameters (all optional): ${apiParameters(params).map((x) => `${x.name} (default ${x.default.replace(/`/g, '')})`).join('; ')}. Every numeric response field's name says its unit (e.g. \`constraints.nightForDailyBurn\` is NIGHT, \`dailyDustBurn\` DUST per day). Older names peakPerHour, peaksPerDay and utxosPerWallet are still read. The parameter and response-field tables and what to ask first are in sizing.md.
 
 ## Docs
 

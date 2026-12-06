@@ -6,51 +6,57 @@ import { budget, feeDust, dustRates } from './model.js';
 
 export const SITE = 'https://night-fee-estimator.vercel.app';
 export const MODEL_VERSION = '3.1.0'; // bump when budget()'s method changes
+// Bump when the API's field or parameter names change. 2: every numeric name says
+// its unit (Night, Dust, Tx, Seconds, Hours, Pct, Count...).
+export const API_VERSION = '2';
 
 // The page's defaults. inflightSeconds and priceMultiple depend on params.
 export function defaults(params) {
   return {
-    tx: [{ presetId: 'call_typical', perDay: 1000 }, { presetId: 'transfer_guaranteed', perDay: 200 }],
-    peakPerHour: 300, peakHours: 2, peaksPerDay: 1, peakDayTx: null,
-    inflightSeconds: params.inflightProxy?.p90S ?? 30, utxosPerWallet: 10, bufferPct: 25,
+    tx: [{ presetId: 'call_typical', txPerDay: 1000 }, { presetId: 'transfer_guaranteed', txPerDay: 200 }],
+    peakTxPerHour: 300, peakHours: 2, peakCountPerDay: 1, peakDayTx: null,
+    inflightSeconds: params.inflightProxy?.p90S ?? 30, utxoCountPerWallet: 10, bufferPct: 25,
     priceMultiple: params.overallPrice / params.minBlockPrice,
     regime: params.scenarios.find((s) => s.current).id,
   };
 }
-export const NUMERIC = ['peakPerHour', 'peakHours', 'peaksPerDay', 'peakDayTx', 'inflightSeconds', 'utxosPerWallet', 'bufferPct', 'priceMultiple'];
+export const NUMERIC = ['peakTxPerHour', 'peakHours', 'peakCountPerDay', 'peakDayTx', 'inflightSeconds', 'utxoCountPerWallet', 'bufferPct', 'priceMultiple'];
+// Old parameter names (API version 1, still in shared links), read but never written.
+export const ALIASES = { peakPerHour: 'peakTxPerHour', peaksPerDay: 'peakCountPerDay', utxosPerWallet: 'utxoCountPerWallet' };
+const aliasOf = Object.fromEntries(Object.entries(ALIASES).map(([o, n]) => [n, o]));
 
 // The API's parameters, for the docs (sizing.md, llms.txt). Every query parameter
 // parseQuery reads is here; a test checks the two lists agree.
 export function apiParameters(params) {
   const d = defaults(params);
   return [
-    { name: 'tx', meaning: 'one transaction type and its count per day, `<type>:<per day>`; repeat for each type', default: d.tx.map((t) => `\`${t.presetId}:${t.perDay}\``).join(' + ') },
-    { name: 'peakPerHour', meaning: 'transactions per hour at the peak (part of the daily totals, not extra)', default: `${d.peakPerHour}, scaled down when that is more than the daily total (see below)` },
+    { name: 'tx', meaning: 'one transaction type and its count per day, `<type>:<per day>`; repeat for each type', default: d.tx.map((t) => `\`${t.presetId}:${t.txPerDay}\``).join(' + ') },
+    { name: 'peakTxPerHour', meaning: 'transactions per hour at the peak (part of the daily totals, not extra)', default: `${d.peakTxPerHour}, scaled down when that is more than the daily total (see below)` },
     { name: 'peakHours', meaning: 'how long a peak lasts, hours', default: String(d.peakHours) },
-    { name: 'peaksPerDay', meaning: 'how often the peak comes; a fraction such as `1/7` for weekly', default: String(d.peaksPerDay) },
-    { name: 'peakDayTx', meaning: 'every transaction on a peak day, the peak included; only when activity stays high around the peak', default: 'none (peakPerHour × peakHours)' },
+    { name: 'peakCountPerDay', meaning: 'how many peaks a day; a fraction such as `1/7` for weekly', default: String(d.peakCountPerDay) },
+    { name: 'peakDayTx', meaning: 'every transaction on a peak day, the peak included; only when activity stays high around the peak', default: 'none (peakTxPerHour × peakHours)' },
     { name: 'inflightSeconds', meaning: 'seconds from building a transaction to its block', default: `${d.inflightSeconds} (mainnet p90 for contract calls; an upper bound)` },
-    { name: 'utxosPerWallet', meaning: 'NIGHT UTXOs per sponsoring wallet', default: String(d.utxosPerWallet) },
+    { name: 'utxoCountPerWallet', meaning: 'NIGHT UTXOs per sponsoring wallet', default: String(d.utxoCountPerWallet) },
     { name: 'bufferPct', meaning: 'safety buffer on top of the binding constraint, %', default: String(d.bufferPct) },
     { name: 'priceMultiple', meaning: 'overall price as a multiple of the ledger minimum (fee-spike scenarios)', default: `${d.priceMultiple} (today's price)` },
     { name: 'regime', meaning: `the resource the network is short on: ${params.scenarios.map((s) => `\`${s.id}\``).join(', ')}`, default: `\`${d.regime}\` (today's)` },
   ];
 }
 
-// With no peakPerHour given, the page's default peak can be more than a small
+// With no peakTxPerHour given, the page's default peak can be more than a small
 // app's whole day. Then the peak takes a third of the day's transactions:
-// peakPerHour = daily total / (3 x peakHours x max(peaksPerDay, 1)).
-export const scaledPeak = (total, peakHours, peaksPerDay) => (peakHours > 0 ? +(total / (3 * peakHours * Math.max(peaksPerDay, 1))).toPrecision(6) : 0);
+// peakTxPerHour = daily total / (3 x peakHours x max(peakCountPerDay, 1)).
+export const scaledPeak = (total, peakHours, peakCountPerDay) => (peakHours > 0 ? +(total / (3 * peakHours * Math.max(peakCountPerDay, 1))).toPrecision(6) : 0);
 
-// The peak to use when peakPerHour wasn't given (API) or hasn't been edited
+// The peak to use when peakTxPerHour wasn't given (API) or hasn't been edited
 // (page): the default if it fits the daily total, else the scaled peak, with the
 // note both show. Shared so the page and the API can't disagree.
-export function defaultPeak({ total, peakHours, peaksPerDay, defaultPerHour }) {
-  if (!(defaultPerHour * peakHours * peaksPerDay > total * (1 + 1e-9))) return { peakPerHour: defaultPerHour, note: null };
-  const scaled = scaledPeak(total, peakHours, peaksPerDay);
+export function defaultPeak({ total, peakHours, peakCountPerDay, defaultPerHour }) {
+  if (!(defaultPerHour * peakHours * peakCountPerDay > total * (1 + 1e-9))) return { peakTxPerHour: defaultPerHour, note: null };
+  const scaled = scaledPeak(total, peakHours, peakCountPerDay);
   return {
-    peakPerHour: scaled,
-    note: `peakPerHour wasn't given, and the default (${defaultPerHour}/h × ${peakHours} h × ${+peaksPerDay.toPrecision(6)} a day) is more than the daily total (${+total.toPrecision(6)}), so the peak was set to a third of the day's transactions: ${scaled}/h.`,
+    peakTxPerHour: scaled,
+    note: `peakTxPerHour wasn't given, and the default (${defaultPerHour}/h × ${peakHours} h × ${+peakCountPerDay.toPrecision(6)} a day) is more than the daily total (${+total.toPrecision(6)}), so the peak was set to a third of the day's transactions: ${scaled}/h.`,
   };
 }
 
@@ -74,32 +80,36 @@ export function parseQuery(query, { params, presets }) {
       const perDay = m ? parseNumber(m[2]) : NaN;
       if (!m || !ids.has(m[1])) errors.push(`tx=${t}: unknown transaction type; one of ${[...ids].join(', ')}`);
       else if (!Number.isFinite(perDay) || perDay < 0) errors.push(`tx=${t}: per-day count must be a number ≥ 0`);
-      else inputs.tx.push({ presetId: m[1], perDay });
+      else inputs.tx.push({ presetId: m[1], txPerDay: perDay });
     }
   }
+  const given = (k) => query.get(k) != null || (aliasOf[k] != null && query.get(aliasOf[k]) != null);
   for (const k of NUMERIC) {
-    const v = query.get(k);
+    const old = aliasOf[k];
+    if (old && query.get(old) != null && query.get(k) != null) { errors.push(`${old} and ${k}: give only ${k} (${old} is its old name)`); continue; }
+    const name = old && query.get(old) != null ? old : k;
+    const v = query.get(name);
     if (v == null) continue;
     if (k === 'peakDayTx' && v.trim() === '') { inputs.peakDayTx = null; continue; }
     const n = parseNumber(v);
-    if (!Number.isFinite(n) || n < 0) errors.push(`${k}=${v}: must be a number ≥ 0`);
+    if (!Number.isFinite(n) || n < 0) errors.push(`${name}=${v}: must be a number ≥ 0`);
     else inputs[k] = n;
   }
-  if (inputs.utxosPerWallet < 1) errors.push('utxosPerWallet: must be at least 1');
+  if (inputs.utxoCountPerWallet < 1) errors.push('utxoCountPerWallet: must be at least 1');
   const regime = query.get('regime');
   if (regime != null) {
     if (params.scenarios.some((s) => s.id === regime)) inputs.regime = regime;
     else errors.push(`regime=${regime}: one of ${params.scenarios.map((s) => s.id).join(', ')}`);
   }
   const notes = [];
-  const peakPerHourGiven = query.get('peakPerHour') != null;
-  if (!peakPerHourGiven && !errors.length) {
-    const total = inputs.tx.reduce((a, t) => a + t.perDay, 0);
-    const p = defaultPeak({ total, peakHours: inputs.peakHours, peaksPerDay: inputs.peaksPerDay, defaultPerHour: d.peakPerHour });
-    inputs.peakPerHour = p.peakPerHour;
+  const peakTxPerHourGiven = given('peakTxPerHour');
+  if (!peakTxPerHourGiven && !errors.length) {
+    const total = inputs.tx.reduce((a, t) => a + t.txPerDay, 0);
+    const p = defaultPeak({ total, peakHours: inputs.peakHours, peakCountPerDay: inputs.peakCountPerDay, defaultPerHour: d.peakTxPerHour });
+    inputs.peakTxPerHour = p.peakTxPerHour;
     if (p.note) notes.push(p.note);
   }
-  return { inputs, errors, notes, peakPerHourGiven };
+  return { inputs, errors, notes, peakTxPerHourGiven };
 }
 
 // The query string for a set of inputs, omitting values equal to the defaults
@@ -108,12 +118,12 @@ export function parseQuery(query, { params, presets }) {
 export function toQuery(inputs, params, { keep = [] } = {}) {
   const d = defaults(params), q = new URLSearchParams();
   const sameTx = JSON.stringify(inputs.tx) === JSON.stringify(d.tx);
-  if (!sameTx) for (const t of inputs.tx) q.append('tx', `${t.presetId}:${+t.perDay.toPrecision(12)}`);
+  if (!sameTx) for (const t of inputs.tx) q.append('tx', `${t.presetId}:${+t.txPerDay.toPrecision(12)}`);
   for (const k of NUMERIC) {
     const v = inputs[k];
     if (!keep.includes(k) && (v === d[k] || (v == null && d[k] == null))) continue;
     if (k === 'peakDayTx' && v == null) continue;
-    q.set(k, k === 'peaksPerDay' && v > 0 && v < 1 && Number.isInteger(+(1 / v).toFixed(9)) ? `1/${+(1 / v).toFixed(9)}` : String(+v.toPrecision(12)));
+    q.set(k, k === 'peakCountPerDay' && v > 0 && v < 1 && Number.isInteger(+(1 / v).toFixed(9)) ? `1/${+(1 / v).toFixed(9)}` : String(+v.toPrecision(12)));
   }
   if (inputs.regime !== d.regime) q.set('regime', inputs.regime);
   // ':' and '/' are legal in a query; keep them readable.
@@ -125,10 +135,10 @@ export function budgetInput(inputs, { params, presets }, nightUsd = 0) {
   const by = Object.fromEntries(presets.presets.map((p) => [p.id, p]));
   const scenario = params.scenarios.find((s) => s.id === inputs.regime);
   return {
-    rows: inputs.tx.map((t) => ({ presetId: t.presetId, frac: by[t.presetId].frac, recipients: by[t.presetId].recipients, txPerDay: t.perDay })),
+    rows: inputs.tx.map((t) => ({ presetId: t.presetId, frac: by[t.presetId].frac, recipients: by[t.presetId].recipients, txPerDay: t.txPerDay })),
     price: params.minBlockPrice * inputs.priceMultiple, factors: scenario.factors, dust: params.dust,
-    bufferPct: inputs.bufferPct, nightUsd, peakTxPerHour: inputs.peakPerHour, peakHours: inputs.peakHours,
-    peaksPerDay: inputs.peaksPerDay, peakDayTx: inputs.peakDayTx, inflightSeconds: inputs.inflightSeconds, utxosPerWallet: inputs.utxosPerWallet,
+    bufferPct: inputs.bufferPct, nightUsd, peakTxPerHour: inputs.peakTxPerHour, peakHours: inputs.peakHours,
+    peaksPerDay: inputs.peakCountPerDay, peakDayTx: inputs.peakDayTx, inflightSeconds: inputs.inflightSeconds, utxosPerWallet: inputs.utxoCountPerWallet,
   };
 }
 
@@ -158,12 +168,13 @@ export function estimate(inputs, { params, presets }) {
     inputs: { ...inputs, tx: inputs.tx.map((t) => ({ ...t, label: by[t.presetId].label })) },
     parameters: {
       asOfBlock: params.height, asOfDate: params.timestamp, network: params.network, ledger: params.ledger,
-      overallPrice: params.overallPrice, minBlockPrice: params.minBlockPrice, priceUsed: input.price,
+      overallPriceDust: params.overallPrice, minBlockPriceDust: params.minBlockPrice, priceUsedDust: input.price,
       regime: inputs.regime, factors: scenario.factors,
-      dust: { capPerNight, generationPerNightPerDay: perNightPerDay, timeToCapSeconds: timeToCapS },
+      dust: { dustCapPerNight: capPerNight, dustPerNightPerDay: perNightPerDay, timeToCapSeconds: timeToCapS },
       blockTimeSeconds: params.blockTimeS,
     },
     modelVersion: MODEL_VERSION,
+    apiVersion: API_VERSION,
     pageUrl: `${SITE}/${query ? `?${query}` : ''}`,
     method: `${SITE}/sizing.md`,
   };
@@ -173,21 +184,21 @@ export function estimate(inputs, { params, presets }) {
     recommendedNight: r(b.nightRecommended, 2),
     sizedBy: b.sizedBy,
     constraints: {
-      dailyBurn: r(b.nightEquilibrium, 2), peakRefill: r(b.nightForRefill, 2), peakReservoir: r(b.nightForReservoir, 2),
-      peakDay: r(b.nightForPeakDay, 2), largest: r(b.nightUnbuffered, 2), bufferPct: inputs.bufferPct,
+      nightForDailyBurn: r(b.nightEquilibrium, 2), nightForPeakRefill: r(b.nightForRefill, 2), nightForPeakReservoir: r(b.nightForReservoir, 2),
+      nightForPeakDay: r(b.nightForPeakDay, 2), nightLargestConstraint: r(b.nightUnbuffered, 2), bufferPct: inputs.bufferPct,
     },
     dailyDustBurn: r(b.dailyBurn, 4),
     dailyDustGeneration: r(b.dailyGeneration, 4),
-    transactionsPerDay: r(b.txPerDay, 4),
+    txPerDay: r(b.txPerDay, 4),
     averageFeeDust: r(b.avgFee, 6),
-    feePerTransaction: b.priced.map((p) => ({ presetId: p.presetId, label: by[p.presetId].label, perDay: p.txPerDay, feeDust: r(p.fee, 6), dailyDust: r(p.dailyDust, 4) })),
+    feePerTransaction: b.priced.map((p) => ({ presetId: p.presetId, label: by[p.presetId].label, txPerDay: p.txPerDay, feeDust: r(p.fee, 6), dailyDust: r(p.dailyDust, 4) })),
     wallets: {
-      inFlightAtPeak: b.concurrent, wallets: b.walletsNeeded, utxosPerWallet: b.utxos, totalUtxos: b.totalUtxos,
+      txInFlightAtPeak: b.concurrent, walletCount: b.walletsNeeded, utxoCountPerWallet: b.utxos, utxoCount: b.totalUtxos,
       nightPerWallet: r(b.nightPerWallet, 2), nightPerUtxo: r(b.nightPerUtxo, 2), dustPerUtxoWhenFull: r(b.utxoReservoirDust, 4), largestFeeDust: r(b.maxFee, 6),
     },
     reservoir: {
       fullDust: r(b.reservoirDust, 2), usedByWorstStretchDust: r(b.peakDrain, 2),
-      refillHours: r(b.refillHours, 2), runwayDaysWithoutGeneration: r(b.runwayDaysNoGeneration, 2),
+      refillHours: r(b.refillHours, 2), runwayHoursWithoutGeneration: r(b.runwayDaysNoGeneration * 24, 1),
     },
     warnings: warnings(b, inputs),
     ...base,
@@ -197,11 +208,11 @@ export function estimate(inputs, { params, presets }) {
 // For the browser: inputs from location.search, falling back to defaults on any error.
 // The page's initial inputs for a URL search string (main.jsx, and the test that
 // the page agrees with the API): null when the URL has no inputs, else what the
-// API would read, plus whether peakPerHour was given. Values it can't read fall
+// API would read, plus whether peakTxPerHour was given. Values it can't read fall
 // back to the defaults.
 export function pageInitial(search, ctx) {
   const query = new URLSearchParams(search);
   if (![...query.keys()].length) return null;
-  const { inputs, peakPerHourGiven } = parseQuery(query, ctx);
-  return { ...inputs, peakPerHourGiven };
+  const { inputs, peakTxPerHourGiven } = parseQuery(query, ctx);
+  return { ...inputs, peakTxPerHourGiven };
 }

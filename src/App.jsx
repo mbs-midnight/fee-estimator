@@ -147,7 +147,7 @@ const priceScenarioFor = (mult) => (Math.abs(mult - DEFAULT_INPUTS.priceMultiple
 export default function App({ initial = null }) {
   const init = initial ?? DEFAULT_INPUTS;
   const [rows, setRows] = useState(() => (init.tx.length ? init.tx : DEFAULT_INPUTS.tx)
-    .map((t, k) => ({ key: k + 1, presetId: t.presetId, txPerDay: t.perDay })));
+    .map((t, k) => ({ key: k + 1, presetId: t.presetId, txPerDay: t.txPerDay })));
   const [scenario, setScenario] = useState(() => priceScenarioFor(init.priceMultiple));
   const [heartbeat, setHeartbeat] = useState(undefined); // undefined: loading; null: unavailable
   useEffect(() => {
@@ -198,15 +198,15 @@ export default function App({ initial = null }) {
     : `example price, ${new Date(EXAMPLE_NIGHT_USD.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}`;
   // Peak tx/h follows the API's small-volume rule (defaultPeak) until the user
   // edits it or the link gives it; after that it is never changed.
-  const [peakTxEdited, setPeakTxEdited] = useState(Boolean(init.peakPerHourGiven));
-  const [peakTxManual, setPeakTxManual] = useState(init.peakPerHour);
+  const [peakTxEdited, setPeakTxEdited] = useState(Boolean(init.peakTxPerHourGiven));
+  const [peakTxManual, setPeakTxManual] = useState(init.peakTxPerHour);
   const setPeakTxPerHour = (v) => { setPeakTxEdited(true); setPeakTxManual(v); };
   const [peakHours, setPeakHours] = useState(init.peakHours);
-  const [peaksPerDay, setPeaksPerDay] = useState(init.peaksPerDay);
+  const [peaksPerDay, setPeaksPerDay] = useState(init.peakCountPerDay);
   // null: not set, so the model uses peak tx/h x peak hours (no extra activity that day).
   const [peakDayTx, setPeakDayTx] = useState(init.peakDayTx);
   const [inflightSeconds, setInflightSeconds] = useState(init.inflightSeconds);
-  const [utxosPerWallet, setUtxosPerWallet] = useState(init.utxosPerWallet);
+  const [utxosPerWallet, setUtxosPerWallet] = useState(init.utxoCountPerWallet);
   const [anatomyId, setAnatomyId] = useState('call_typical');
   const [regimeId, setRegimeId] = useState(init.regime);
   const regime = SCENARIOS.find((r) => r.id === regimeId);
@@ -221,19 +221,19 @@ export default function App({ initial = null }) {
   const price = FLOOR * mult;
 
   const autoPeak = defaultPeak({
-    total: rows.reduce((a, r) => a + r.txPerDay, 0), peakHours, peaksPerDay, defaultPerHour: DEFAULT_INPUTS.peakPerHour,
+    total: rows.reduce((a, r) => a + r.txPerDay, 0), peakHours, peakCountPerDay: peaksPerDay, defaultPerHour: DEFAULT_INPUTS.peakTxPerHour,
   });
-  const peakTxPerHour = peakTxEdited ? peakTxManual : autoPeak.peakPerHour;
+  const peakTxPerHour = peakTxEdited ? peakTxManual : autoPeak.peakTxPerHour;
   const peakNote = peakTxEdited ? null : autoPeak.note;
 
   // Keep the URL in step with the inputs (same names as /api/estimate). An
   // unedited peak is left out, so the link (and the API) apply the same rule; an
   // edited one is always written, even if it equals the default.
   const shareQuery = toQuery({
-    tx: rows.map((r) => ({ presetId: r.presetId, perDay: r.txPerDay })),
-    peakPerHour: peakTxEdited ? peakTxPerHour : DEFAULT_INPUTS.peakPerHour, peakHours, peaksPerDay, peakDayTx,
-    inflightSeconds, utxosPerWallet, bufferPct, priceMultiple: mult, regime: regimeId,
-  }, PARAMS, { keep: peakTxEdited ? ['peakPerHour'] : [] });
+    tx: rows.map((r) => ({ presetId: r.presetId, txPerDay: r.txPerDay })),
+    peakTxPerHour: peakTxEdited ? peakTxPerHour : DEFAULT_INPUTS.peakTxPerHour, peakHours, peakCountPerDay: peaksPerDay, peakDayTx,
+    inflightSeconds, utxoCountPerWallet: utxosPerWallet, bufferPct, priceMultiple: mult, regime: regimeId,
+  }, PARAMS, { keep: peakTxEdited ? ['peakTxPerHour'] : [] });
   useEffect(() => {
     const next = `${location.pathname}${shareQuery ? `?${shareQuery}` : ''}${location.hash}`;
     if (next !== `${location.pathname}${location.search}${location.hash}`) history.replaceState(history.state, '', next);

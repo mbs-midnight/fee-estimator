@@ -104,9 +104,10 @@ footer .stamp { margin: 0 0 6px; }
 .pill .tag { font-family: var(--mono); font-size: .62rem; text-transform: uppercase; letter-spacing: .08em; padding: 1px 6px; border-radius: 999px; background: var(--accent); color: var(--panel); margin-left: 4px; vertical-align: 1px; font-weight: 600; }
 .pill .pill-note { color: var(--ink-3); font-weight: 400; margin-left: 4px; }
 .pills.scenario { flex-wrap: wrap; }
-.pill .tag-warn { background: #b45309; }
-.banner { margin-top: 14px; padding: 10px 14px; border-radius: 8px; font-size: .86rem; line-height: 1.45; border: 1px solid #f3c27a; background: #fff6e8; color: #6b3d00; }
-.banner-source_unavailable, .banner-schema_mismatch, .banner-upgrade_detected { border-color: #e7a19a; background: #fdeeec; color: #7a1d12; }
+.pill .tag-warn { background: var(--warn); }
+.banner { margin-top: 14px; padding: 10px 14px; border-radius: 8px; font-size: .86rem; line-height: 1.45;
+  border: 1px solid var(--warn); border-left-width: 3px; background: var(--warn-soft); color: var(--ink); }
+.banner-source_unavailable, .banner-schema_mismatch, .banner-upgrade_detected { border-left-width: 6px; font-weight: 500; }
 .tag-muted { font-family: var(--mono); font-size: .62rem; text-transform: uppercase; letter-spacing: .06em; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--rule); color: var(--ink-3); margin-left: 6px; white-space: nowrap; }
 .banner-unconfirmed { border-color: var(--rule); background: var(--panel); color: var(--ink-2); }
 

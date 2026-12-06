@@ -1,10 +1,10 @@
 {
-  "generatedAt": "2026-12-06T03:44:32.614Z",
+  "generatedAt": "2026-12-06T15:16:49.448Z",
   "network": "mainnet",
   "ledger": "ledger 9 (9.1.0.x)",
   "decoder": "@midnightntwrk/ledger-v9 1.0.2",
-  "height": 3760681,
-  "timestamp": "2026-12-06T03:44:12.001Z",
+  "height": 3767537,
+  "timestamp": "2026-12-06T15:16:30.000Z",
   "protocolVersion": 2001100,
   "overallPrice": 10,
   "tipPrice": 10,
@@ -24,6 +24,19 @@
     "bytes_written": 50000,
     "bytes_churned": 50000000
   },
+  "blockTimeS": 6,
+  "blockTime": {
+    "seconds": 6,
+    "fromHeight": 3766537,
+    "toHeight": 3767537,
+    "blocks": 1000
+  },
+  "dust": {
+    "nightDustRatio": 5000000000,
+    "generationDecayRate": 8267,
+    "dustGracePeriodS": 10800,
+    "timeToCapS": 604815
+  },
   "liveFactors": {
     "read": 0.5714285714285714,
     "compute": 0.5714285714285714,
@@ -38,8 +51,8 @@
   },
   "samples": {
     "count": 24,
-    "fromHeight": 3746881,
-    "toHeight": 3760681
+    "fromHeight": 3753737,
+    "toHeight": 3767537
   },
   "scenarios": [
     {

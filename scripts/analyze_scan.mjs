@@ -25,7 +25,7 @@ const all = [...byHash.values()].sort((a, b) => a.height - b.height);
 // which is git-ignored). family: the call's entry points, (F) = fallible transcript.
 const slim = (r) => r.error ? { height: r.height, hash: r.hash, kind: r.kind, bytes: r.bytes, result: r.result, fee: r.fee, error: r.error } : ({
   height: r.height, time: r.time, hash: r.hash, kind: r.kind, class: r.class,
-  familyKey: r.familyKey, familyLabel: r.familyLabel,
+  familyKey: r.familyKey, familyLabel: r.familyLabel, dustCtime: r.dustCtime,
   family: r.shape.calls.map((c) => c.entry + (c.f ? '(F)' : '')).join('+') || undefined,
   bytes: r.bytes, result: r.result, fee: r.fee, exactFee: r.exactFee, modelFee: r.modelFee,
   abs: r.abs, price: r.price, factors: r.factors,
@@ -83,12 +83,29 @@ const prices = summary(ok.map((r) => r.price));
 const writeOverRead = summary(ok.map((r) => r.factors.write / r.factors.read));
 const blockOverRead = summary(ok.map((r) => r.factors.block / r.factors.read));
 
+// DUST-spend ctime -> inclusion block time, by transaction type. Excludes failed
+// transactions and the DUST-only traffic (data/dust_only_traffic.json fingerprint:
+// one intent, one DUST spend, 3,283-3,285 bytes). Wallet SDK 2 dates a spend at
+// the newest block it had synced, so this gap = wallet sync lag + build + prove +
+// submit + inclusion: an upper bound on the in-flight time, not wall-clock.
+const isDustOnlyTraffic = (r) => r.class === 'dust_spend_only' && r.bytes >= 3283 && r.bytes <= 3285;
+const gaps = {};
+for (const r of ok) {
+  if (isDustOnlyTraffic(r) || !r.dustCtime || !r.time) continue;
+  const g = (Date.parse(r.time) - Date.parse(r.dustCtime)) / 1000;
+  if (!(g >= 0)) continue;
+  (gaps[r.class] ??= []).push(g);
+}
+const pct = (xs, p) => { const s = [...xs].sort((a, b) => a - b); return s[Math.min(s.length - 1, Math.ceil(p * s.length) - 1)]; };
+const ctimeGap = Object.fromEntries(Object.entries(gaps).map(([k, xs]) => [k, { n: xs.length, medianS: pct(xs, 0.5), p90S: pct(xs, 0.9) }]));
+
 const report = {
   range: { from: Math.min(...heights), to: Math.max(...heights) },
   rows: all.length, decodeErrors: errors.length, status, failedDropped: failed.length, kept: ok.length,
   // The gate's minimum counts real usage: DUST-spend-only transactions excluded.
   keptExcludingDustOnly: ok.filter((r) => r.class !== 'dust_spend_only').length,
   byFamily: count(ok.filter((r) => r.familyKey), (r) => r.familyKey),
+  ctimeGap,
   byIndexerKind: count(ok, (r) => r.kind),
   byClass: count(ok, (r) => r.class),
   fees: { modelVsExact, modelVsExactAbsSpeck: absSpeck, exactVsCharged, exactEqualsCharged: `${exactEqCharged}/${exactOk.length}`,

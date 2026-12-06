@@ -54,6 +54,14 @@ export function buildParams(p, regimes) {
     costDimensionMinRatio: minRatio,
     costModelFactors: p.cost_model_factors,
     blockLimits: p.block_limits_ps_bytes,
+    // Average block time over the last 1,000 blocks, measured from mainnet block timestamps.
+    blockTimeS: p.block_time?.seconds ?? null,
+    blockTime: p.block_time ?? null,
+    // DUST parameters as decoded from mainnet ledgerParameters (governance can change them).
+    dust: {
+      nightDustRatio: p.dust.night_dust_ratio, generationDecayRate: p.dust.generation_decay_rate,
+      dustGracePeriodS: p.dust.dust_grace_period_s, timeToCapS: p.dust.time_to_cap_s,
+    },
     liveFactors: live,
     tipFactors: tip,
     samples: p.samples ? { count: p.samples.count, fromHeight: p.samples.fromHeight, toHeight: p.samples.toHeight } : null,

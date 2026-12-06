@@ -18,16 +18,22 @@
 // ---- protocol constants -------------------------------------------------------
 export const SPECKS_PER_DUST = 1e15;
 export const STARS_PER_NIGHT = 1e6;
-export const NIGHT_DUST_RATIO = 5e9;        // SPECK of capacity per STAR  -> 5 DUST per NIGHT
-export const GENERATION_DECAY_RATE = 8267;  // SPECK per STAR per second
-export const BLOCK_TIME_S = 6;
 export const PRICE_ADJUSTMENT_A = 100;      // default only; pass presets.params.priceAdjustmentA
 
-export const DUST_CAP_PER_NIGHT = NIGHT_DUST_RATIO * STARS_PER_NIGHT / SPECKS_PER_DUST; // 5
-export const DUST_PER_NIGHT_PER_DAY = GENERATION_DECAY_RATE * STARS_PER_NIGHT * 86400 / SPECKS_PER_DUST; // 0.7142688
-// ledger/src/dust.rs:978 DustParameters::time_to_cap: night_dust_ratio.div_ceil(generation_decay_rate)
-export const TIME_TO_CAP_S = Math.ceil(NIGHT_DUST_RATIO / GENERATION_DECAY_RATE); // 604,815 s ~= 7.0 days
-export const BLOCKS_PER_DAY = 86400 / BLOCK_TIME_S;
+// ---- DUST generation, from mainnet's DUST parameters ----------------------------
+// `dust` is params.json's dust block (decoded from mainnet ledgerParameters by the
+// daily refresh; governance can change it): nightDustRatio (SPECK of capacity per
+// STAR) and generationDecayRate (SPECK per STAR per second). Block time likewise
+// comes from params.json (measured over the last 1,000 mainnet blocks).
+export function dustRates(dust) {
+  if (!dust?.nightDustRatio || !dust?.generationDecayRate) throw new Error('dustRates: DUST parameters missing (params.json dust)');
+  return {
+    capPerNight: dust.nightDustRatio * STARS_PER_NIGHT / SPECKS_PER_DUST,                    // 5 DUST at today's parameters
+    perNightPerDay: dust.generationDecayRate * STARS_PER_NIGHT * 86400 / SPECKS_PER_DUST,    // 0.7142688
+    // ledger/src/dust.rs:978 DustParameters::time_to_cap: night_dust_ratio.div_ceil(generation_decay_rate)
+    timeToCapS: Math.ceil(dust.nightDustRatio / dust.generationDecayRate),                   // 604,815 s ~= 7.0 days
+  };
+}
 
 // ---- fee -------------------------------------------------------------------------
 // fee_DUST = price * ( max(f_read*r, f_compute*c, f_block*b) + f_write*(w + churn) )
@@ -81,7 +87,8 @@ export function blocksToMultiply(factor, fullness, a = PRICE_ADJUSTMENT_A) {
 
 // ---- budget -----------------------------------------------------------------------
 // rows: [{ frac, txPerDay }]
-export function budget({ rows, price, factors, bufferPct, nightUsd, peakTxPerHour, peakHours, inflightSeconds, utxosPerWallet = 1, peaksPerDay = 1 }) {
+export function budget({ rows, price, factors, dust, bufferPct, nightUsd, peakTxPerHour, peakHours, inflightSeconds, utxosPerWallet = 1, peaksPerDay = 1 }) {
+  const { capPerNight: DUST_CAP_PER_NIGHT, perNightPerDay: DUST_PER_NIGHT_PER_DAY } = dustRates(dust);
   const priced = rows.map((r) => {
     const fee = feeDust(r.frac, price, factors);
     return { ...r, fee, dailyDust: fee * r.txPerDay };
@@ -155,13 +162,15 @@ export function budget({ rows, price, factors, bufferPct, nightUsd, peakTxPerHou
   const refillHours = peakDrain <= 0 ? 0 : noSurplus ? Infinity : peakDrain / refillPerHour;
   const refillBeforeNextPeak = peakDrain <= 0 || (Number.isFinite(refillHours) && refillHours <= peakGapHours * (1 + 1e-9) + 1e-9);
 
-  // Concurrency. The wallet SDK tracks pending DUST per DUST UTXO, not per
-  // wallet (dust-wallet CoreWallet.pendingDust; verified on stagenet 2026-09-11:
-  // a wallet with 6 DUST coins pre-proved 6 transactions, pending rising by one
-  // per build). Each NIGHT UTXO backs exactly one DUST UTXO, so the number of
-  // transactions a wallet can have in flight is its NIGHT UTXO count, provided
-  // each UTXO's DUST covers a fee. The balancer selects smallest-first and
-  // drains tiny coins into whatever it builds, so UTXOs should be equal-sized.
+  // Concurrency. Wallet SDK 2 books the DUST coin a transaction spends as soon as
+  // it is built (dust-wallet pendingDust, tracked by the facade's transaction
+  // lifecycle service) until a block spends it, its TTL passes, or it is reverted.
+  // Each registered NIGHT UTXO backs one DUST coin, so a wallet can have as many
+  // transactions in flight as it has registered NIGHT UTXOs. Measured with SDK
+  // 2.0.1 on a local devnet, 2026-12-06 (src/local_measurements.json): 5 coins, 5
+  // transactions built and held, the 6th refused. Coin selection takes the
+  // smallest coin first (dust-wallet chooseCoin), so UTXOs should be equal-sized.
+  // Not yet measured: whether each cNIGHT UTXO on Cardano gets its own DUST coin.
   const peakTxPerSecond = peakTxPerHour / 3600;
   const concurrent = Math.max(1, Math.ceil(peakTxPerSecond * inflightSeconds));
   const utxos = Math.max(1, Math.floor(utxosPerWallet));

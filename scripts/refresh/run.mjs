@@ -34,7 +34,7 @@ const force = process.argv.includes('--force'); // rewrite the snapshot even if 
 if (!['daily', 'weekly'].includes(mode)) { console.error('usage: run.mjs daily|weekly'); process.exit(2); }
 mkdirSync(path('data/scan'), { recursive: true });
 
-const SAMPLES = 24, SAMPLE_SPACING = 600;
+const SAMPLES = 24, SAMPLE_SPACING = 600, BLOCK_TIME_SPAN = 1000;
 const SCAN_BLOCKS = Number(process.env.REFRESH_SCAN_BLOCKS || 6000); // override only for testing
 const status = { mode, ok: false, failureClass: null, detail: null, checkedAt: new Date().toISOString(), changed: false, reasons: [], requests: {} };
 const childRequests = { scan: 0 };
@@ -60,6 +60,10 @@ async function daily() {
 
   const tip = (await gql('{ block { height hash timestamp protocolVersion ledgerParameters } }')).block;
   status.tip = { height: tip.height, time: iso(tip.timestamp), protocolVersion: tip.protocolVersion };
+  // Average block time over the last BLOCK_TIME_SPAN blocks, from block timestamps (one request).
+  const spanFrom = (await gql(`{ block(offset:{height:${tip.height - BLOCK_TIME_SPAN}}) { height timestamp } }`)).block;
+  const ms = (t) => (t < 1e12 ? t * 1000 : t);
+  const blockTime = { seconds: Math.round((ms(tip.timestamp) - ms(spanFrom.timestamp)) / BLOCK_TIME_SPAN) / 1000, fromHeight: spanFrom.height, toHeight: tip.height, blocks: BLOCK_TIME_SPAN };
   let tipParams;
   try { tipParams = decodeParams(tip.ledgerParameters); }
   catch (e) { throw new UpgradeDetected(`ledgerParameters at block ${tip.height} don't decode with ${committed.decoder}: ${String(e.message).slice(0, 160)}`); }
@@ -88,6 +92,7 @@ async function daily() {
     ledger9Boundary: committed.ledger9Boundary,
     ...tipSummary,
     samples: sampleSummary,
+    block_time: blockTime,
     ledgerParametersHex: tip.ledgerParameters,
   };
   const reg = nextRegimes(regimesFile.regimes, sampleSummary);

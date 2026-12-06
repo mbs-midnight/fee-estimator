@@ -4,9 +4,10 @@ import PARAMS from './params.json';
 import { HEARTBEAT_URL, banner as bannerFor, stampText, calibrationLine } from './status.js';
 import { switchHistory, fullBlockPhrase, mainnetToday, DIM_LABEL } from './copy.js';
 import { EXAMPLE_NIGHT_USD, fetchNightUsd } from './price.js';
+import LOCAL from './local_measurements.json';
 import {
   budget, feeDust, feeAnatomy, priceMultiplier, blocksToMultiply, clampFactors,
-  DUST_CAP_PER_NIGHT, DUST_PER_NIGHT_PER_DAY, TIME_TO_CAP_S, SPECKS_PER_DUST, BLOCK_TIME_S,
+  SPECKS_PER_DUST, dustRates,
 } from './model.js';
 
 // Layout rule (2026-12): the calculator shows numbers and at most one line of
@@ -19,11 +20,15 @@ const FLOOR = PARAMS.minBlockPrice;
 const A = PARAMS.priceAdjustmentA;
 const SCENARIOS = PARAMS.scenarios; // [current, ...what-ifs], built by scripts/refresh/build_params.mjs
 const CURRENT = SCENARIOS.find((s) => s.current);
+// Measured from mainnet by the daily refresh: block time (last 1,000 blocks) and DUST parameters.
+const BLOCK_TIME_S = PARAMS.blockTimeS;
+const { capPerNight: DUST_CAP_PER_NIGHT, perNightPerDay: DUST_PER_NIGHT_PER_DAY, timeToCapS: TIME_TO_CAP_S } = dustRates(PARAMS.dust);
 const LIMITS = PARAMS.blockLimits;
 const RATIO = 1 / PARAMS.costDimensionMinRatio;
 const byId = Object.fromEntries(PRESETS.map((p) => [p.id, p]));
 const PLURAL = { read: true, write: true };
 const SWITCH_HISTORY = switchHistory(PARAMS.regimes, 2);
+const fDate = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const fDay = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 const fDayRange = (a, b) => {
   const [da, ma] = fDay(a).split(' '), [db, mb] = fDay(b).split(' ');
@@ -49,9 +54,10 @@ const PRICE_SCENARIOS = [
     desc: `Mainnet's median price over the last day.` }] : []),
   { id: 'floor', label: `Floor (${FLOOR})`, mult: 1,
     desc: PARAMS.priceAboveFloor ? 'The ledger-9 minimum block price.' : 'Mainnet’s price today, and wherever blocks stay under 50% full.' },
-  { id: 'x2', label: '2×', mult: 2, desc: 'About 6 minutes of 75%-full blocks.' },
-  { id: 'x5', label: '5×', mult: 5, desc: 'About 15 minutes of 75%-full blocks.' },
-  { id: 'x10', label: '10×', mult: 10, desc: 'About 21 minutes of 75%-full blocks. There is no ceiling.' },
+  // How long sustained 75%-full blocks take to multiply the price, from the live
+  // price-adjustment parameter and the measured block time.
+  ...[2, 5, 10].map((m) => ({ id: `x${m}`, label: `${m}×`, mult: m,
+    desc: `About ${Math.round(blocksToMultiply(m, 0.75, A) * BLOCK_TIME_S / 60)} minutes of 75%-full blocks.${m === 10 ? ' There is no ceiling.' : ''}` })),
 ];
 
 const fmt = (n, d = 2) => {
@@ -65,6 +71,7 @@ const fmt = (n, d = 2) => {
   if (a >= 1e4) return n.toLocaleString('en-US', { maximumFractionDigits: 0 });
   return n.toLocaleString('en-US', { maximumFractionDigits: d });
 };
+const sec = (ms) => (ms < 1000 ? `${(ms / 1000).toFixed(2)} s` : `${(ms / 1000).toFixed(1)} s`);
 const fInt = (n) => (Number.isFinite(n) ? Math.ceil(n).toLocaleString('en-US') : '∞');
 const fHours = (h) => {
   if (!Number.isFinite(h)) return 'indefinitely';
@@ -188,7 +195,7 @@ export default function App() {
 
   const plan = (factors, p) => budget({
     rows: rows.map((r) => ({ ...r, frac: byId[r.presetId].frac, recipients: byId[r.presetId].recipients })),
-    price: p, factors, bufferPct, nightUsd, peakTxPerHour, peakHours, peaksPerDay, inflightSeconds, utxosPerWallet,
+    price: p, factors, dust: PARAMS.dust, bufferPct, nightUsd, peakTxPerHour, peakHours, peaksPerDay, inflightSeconds, utxosPerWallet,
   });
   const result = useMemo(() => plan(FACTORS, price),
     [rows, price, FACTORS, bufferPct, nightUsd, peakTxPerHour, peakHours, peaksPerDay, inflightSeconds, utxosPerWallet]);
@@ -339,8 +346,8 @@ export default function App() {
               <Field label="Peaks per day" help="How often the peak repeats. Used to check that the reservoir refills before the next one.">
                 <Num value={peaksPerDay} onChange={setPeaksPerDay} min={0} step={1} />
               </Field>
-              <Field label="Seconds per transaction in flight" hint="Prove + submit + confirm."
-                help="Measured on stagenet in September 2026, before proof server 9.0: unshielded transfers proved in 1–5 s, contract calls took longer, a 70 KB shielded transfer took 84 s.">
+              <Field label="Seconds per transaction in flight" hint="Prove + submit + confirm. 30 s is an example."
+                help={`Proving is the quick part: ${sec(LOCAL.prove.unshieldedTransfer.medianMs)} for a transfer, ${sec(LOCAL.prove.contractCallCircuit.medianMs + LOCAL.prove.contractCallDustSpend.medianMs)} for a contract call, ${sec(LOCAL.prove.shieldedTransfer2Outputs.medianMs)} for a 2-output shielded transfer (median of ${LOCAL.prove.unshieldedTransfer.n} runs, ${LOCAL.machine.cpu}, proof server ${LOCAL.machine.proofServer}, ${fDate(LOCAL.measuredOn)}; proving time depends on the machine, not the network). The rest is waiting for blocks, one every ${BLOCK_TIME_S} s on mainnet.`}>
                 <Num value={inflightSeconds} onChange={setInflightSeconds} step={5} />
               </Field>
               <Field label="NIGHT UTXOs per wallet" hint="One transaction in flight per UTXO."
@@ -478,12 +485,15 @@ export default function App() {
               <p className="line warnline" role="status">Each UTXO runs dry during the peak. Add NIGHT, or spread it over more UTXOs.</p>
             )}
             <Why summary="Why UTXOs, not wallets">
-              <p>The wallet SDK tracks pending DUST per DUST UTXO, and every NIGHT UTXO backs exactly one DUST UTXO, so a wallet can have as
-              many transactions in flight as it has NIGHT UTXOs. Verified on stagenet with Wallet SDK 1.x (a wallet with 6 DUST coins
-              pre-proved 6 transactions); not yet re-verified on Wallet SDK 2, which mainnet requires.</p>
-              <p>Each UTXO pays fees only from its own DUST, so split the holding into equal UTXOs that each hold more than one fee. The
-              balancer spends the smallest coin first and drains tiny coins into whatever it builds, so avoid leaving crumbs. Each NIGHT UTXO
-              must be <See to="holding-night">registered</See> before it generates DUST.</p>
+              <p>Wallet SDK 2 books the DUST coin a transaction spends as soon as the transaction is built, and its transaction lifecycle
+              service keeps it booked until a block spends the coin, the transaction&rsquo;s TTL passes, or it is reverted. Each registered
+              NIGHT UTXO backs one DUST coin, so a wallet can have as many transactions in flight as it has registered NIGHT UTXOs. Measured
+              with SDK {LOCAL.walletSdk} on a local devnet ({fDate(LOCAL.measuredOn)}): {LOCAL.inflight.dustCoins} coins, {LOCAL.inflight.builtAndHeld} transactions
+              built and held at once, the next refused{LOCAL.inflight.includedInOneBlock ? ', all landing in one block' : ''}.</p>
+              <p>Coin selection starts with the smallest DUST coin and adds the next smallest until the fee is covered, so a near-empty
+              coin gets spent alongside a real one. Keep NIGHT UTXOs equal-sized and each above one fee. Each NIGHT UTXO must
+              be <See to="holding-night">registered</See> before it generates DUST.</p>
+              <p>Not yet measured: whether each cNIGHT UTXO held on Cardano gets its own DUST coin on Midnight. That needs a mainnet test.</p>
             </Why>
           </section>
         </div>

@@ -5,6 +5,7 @@ import { HEARTBEAT_URL, banner as bannerFor, stampText, calibrationLine } from '
 import { switchHistory, fullBlockPhrase, mainnetToday, DIM_LABEL } from './copy.js';
 import { EXAMPLE_NIGHT_USD, fetchNightUsd } from './price.js';
 import LOCAL from './local_measurements.json';
+import { defaults as defaultInputs, toQuery } from './estimate.js';
 import {
   budget, feeDust, feeAnatomy, priceMultiplier, blocksToMultiply, clampFactors,
   SPECKS_PER_DUST, dustRates,
@@ -135,12 +136,19 @@ function Why({ summary = 'Why?', children }) {
 }
 const See = ({ to, children }) => <a href={`#${to}`}>{children}</a>;
 
-export default function App() {
-  const [rows, setRows] = useState([
-    { key: 1, presetId: 'call_typical', txPerDay: 1000 },
-    { key: 2, presetId: 'transfer_guaranteed', txPerDay: 200 },
-  ]);
-  const [scenario, setScenario] = useState(PARAMS.priceAboveFloor ? 'live' : 'floor');
+// Inputs come from the URL when it has any (main.jsx parses them with the same
+// parser as /api/estimate), else the defaults; the URL follows every change, so a
+// link reproduces the page. The pre-rendered build always uses the defaults.
+const DEFAULT_INPUTS = defaultInputs(PARAMS);
+const priceScenarioFor = (mult) => (Math.abs(mult - DEFAULT_INPUTS.priceMultiple) < 1e-12
+  ? (PARAMS.priceAboveFloor ? 'live' : 'floor')
+  : PRICE_SCENARIOS.find((s) => Math.abs(s.mult - mult) < 1e-12)?.id ?? 'custom');
+
+export default function App({ initial = null }) {
+  const init = initial ?? DEFAULT_INPUTS;
+  const [rows, setRows] = useState(() => (init.tx.length ? init.tx : DEFAULT_INPUTS.tx)
+    .map((t, k) => ({ key: k + 1, presetId: t.presetId, txPerDay: t.perDay })));
+  const [scenario, setScenario] = useState(() => priceScenarioFor(init.priceMultiple));
   const [heartbeat, setHeartbeat] = useState(undefined); // undefined: loading; null: unavailable
   useEffect(() => {
     let live = true;
@@ -163,10 +171,10 @@ export default function App() {
   }, []);
   const notice = bannerFor(heartbeat, PARAMS);
   const stamp = stampText(heartbeat, PARAMS);
-  const [customMult, setCustomMult] = useState(1);
+  const [customMult, setCustomMult] = useState(init.priceMultiple);
   const [fullness, setFullness] = useState(75);
   const [fullMinutes, setFullMinutes] = useState(20);
-  const [bufferPct, setBufferPct] = useState(25);
+  const [bufferPct, setBufferPct] = useState(init.bufferPct);
   // NIGHT/USD: a dated example by default; live only when the user asks. Any
   // manual edit wins, including over a fetch that is still in flight.
   const [nightUsd, setNightUsdRaw] = useState(EXAMPLE_NIGHT_USD.usd);
@@ -188,15 +196,15 @@ export default function App() {
     ? `CoinGecko, ${new Date(priceSrc.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`
     : priceSrc.kind === 'manual' ? 'your value'
     : `example price, ${new Date(EXAMPLE_NIGHT_USD.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}`;
-  const [peakTxPerHour, setPeakTxPerHour] = useState(300);
-  const [peakHours, setPeakHours] = useState(2);
-  const [peaksPerDay, setPeaksPerDay] = useState(1);
+  const [peakTxPerHour, setPeakTxPerHour] = useState(init.peakPerHour);
+  const [peakHours, setPeakHours] = useState(init.peakHours);
+  const [peaksPerDay, setPeaksPerDay] = useState(init.peaksPerDay);
   // null: not set, so the model uses peak tx/h x peak hours (no extra activity that day).
-  const [peakDayTx, setPeakDayTx] = useState(null);
-  const [inflightSeconds, setInflightSeconds] = useState(PARAMS.inflightProxy?.p90S ?? 30);
-  const [utxosPerWallet, setUtxosPerWallet] = useState(10);
+  const [peakDayTx, setPeakDayTx] = useState(init.peakDayTx);
+  const [inflightSeconds, setInflightSeconds] = useState(init.inflightSeconds);
+  const [utxosPerWallet, setUtxosPerWallet] = useState(init.utxosPerWallet);
   const [anatomyId, setAnatomyId] = useState('call_typical');
-  const [regimeId, setRegimeId] = useState(CURRENT.id);
+  const [regimeId, setRegimeId] = useState(init.regime);
   const regime = SCENARIOS.find((r) => r.id === regimeId);
   const FACTORS = regime.factors;
 
@@ -207,6 +215,16 @@ export default function App() {
     : PRICE_SCENARIOS.find((s) => s.id === scenario).mult;
   const recoveryMinutes = fullnessMult > 1 ? blocksToMultiply(1 / fullnessMult, 1 - fullness / 100, A) * BLOCK_TIME_S / 60 : 0;
   const price = FLOOR * mult;
+
+  // Keep the URL in step with the inputs (same names as /api/estimate).
+  const shareQuery = toQuery({
+    tx: rows.map((r) => ({ presetId: r.presetId, perDay: r.txPerDay })), peakPerHour: peakTxPerHour, peakHours, peaksPerDay, peakDayTx,
+    inflightSeconds, utxosPerWallet, bufferPct, priceMultiple: mult, regime: regimeId,
+  }, PARAMS);
+  useEffect(() => {
+    const next = `${location.pathname}${shareQuery ? `?${shareQuery}` : ''}${location.hash}`;
+    if (next !== `${location.pathname}${location.search}${location.hash}`) history.replaceState(history.state, '', next);
+  }, [shareQuery]);
 
   const plan = (factors, p) => budget({
     rows: rows.map((r) => ({ ...r, frac: byId[r.presetId].frac, recipients: byId[r.presetId].recipients })),
@@ -255,6 +273,21 @@ export default function App() {
         <div>
           <section className="panel">
             <h2>Transaction mix</h2>
+            {/* A plain table of fees, ahead of the form, for readers that extract text
+                (the form's dropdowns would otherwise read as lists of options). Collapsed,
+                so the panel looks as before; the full table is in How this works. */}
+            <details className="why fee-table">
+              <summary>Fee per transaction type on mainnet today</summary>
+              <div className="why-body">
+                <table className="plain">
+                  <caption>DUST per transaction at the current price ({PARAMS.overallPrice}) with {DIM_LABEL[CURRENT.dominant]} the scarce resource, as of {fDate(PARAMS.timestamp)} (block {PARAMS.height.toLocaleString('en-US')})</caption>
+                  <thead><tr><th>Transaction type</th><th className="num">Fee (DUST)</th></tr></thead>
+                  <tbody>
+                    {PRESETS.map((p) => <tr key={p.id}><td>{p.label}</td><td className="num">{feeDust(p.frac, PARAMS.overallPrice, CURRENT.factors).toFixed(4)}</td></tr>)}
+                  </tbody>
+                </table>
+              </div>
+            </details>
             <div className="scroll">
               <table className="mix">
                 <thead><tr><th>Shape</th><th className="num">Per day</th><th className="num">Fee / tx</th><th className="num">DUST / day</th><th /></tr></thead>
@@ -694,6 +727,11 @@ export default function App() {
       <footer>
         {CALIBRATION}{' '}Parameters refresh daily and transaction shapes weekly, from mainnet. Governance can change any of these
         parameters. Ledger-level costs only; proving time and mempool ingest are not modeled.
+        <p className="machine">
+          Machine-readable: <a href="/sizing.md">sizing method (markdown)</a> · <a href="/llms.txt">llms.txt</a> ·{' '}
+          <a href="/params.json">params.json</a> · <a href="/presets.json">presets.json</a> ·{' '}
+          <a href="/api/estimate">estimate API</a> (<a href={`/api/estimate${shareQuery ? `?${shareQuery}` : ''}`}>these inputs</a>)
+        </p>
       </footer>
     </div>
   );

@@ -8,7 +8,8 @@
 //              request then picks 3-5 registered addresses with NIGHT and enough
 //              headroom below maxCapacity to keep generating for the whole run.
 //   sample     dustGenerationStatus for those addresses every hour (one batched
-//              indexer request each), SAMPLES times. Appends to data/scan/dustgen/samples.jsonl.
+//              indexer request each) for 24 h from the first sample. Appends each sample to
+//              data/scan/dustgen/samples.jsonl as it is taken; rerun to resume after a stop.
 //   report     per address: slope of currentCapacity over time / nightBalance, in SPECK
 //              per STAR per second and DUST per NIGHT per day, against the parameter
 //              (generation_decay_rate, 0.7143 DUST/NIGHT/day). Drops addresses whose
@@ -16,13 +17,13 @@
 //              or whose nightBalance changed. Fewer than 3 survivors: inconclusive.
 //
 // Usage: node --env-file=.env.mainnet scripts/verify_dust_generation.mjs discover|sample|report
-import { mkdirSync, readFileSync, writeFileSync, appendFileSync, existsSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync, appendFileSync, existsSync, unlinkSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { gql, stats as indexerStats } from './lib/chain.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const DIR = join(here, '..', 'data', 'scan', 'dustgen');
+const DIR = process.env.DUSTGEN_DIR ?? join(here, '..', 'data', 'scan', 'dustgen');
 mkdirSync(DIR, { recursive: true });
 const MAPPING_VALIDATOR = 'addr1w9e7ft4rrdd4rkdseguxr9hudfxyytm5ckh2qy0yhz7lfeg9lvhq7';
 const KOIOS = 'https://api.koios.rest/api/v1';
@@ -84,16 +85,48 @@ async function discover() {
   console.log(JSON.stringify(out, null, 2));
 }
 
+// Resumable: every sample is appended to samples.jsonl as it is taken. On restart the
+// sampler reads what is there and keeps going until RUN_HOURS after the first sample;
+// a sample is due EVERY_MS after the last one (at once if that is already past). The
+// indexer request count carries over between runs. Never delete samples.jsonl to resume.
+const readSamples = () => (existsSync(join(DIR, 'samples.jsonl'))
+  ? readFileSync(join(DIR, 'samples.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
 async function sample() {
   const { picked } = JSON.parse(readFileSync(join(DIR, 'picked.json'), 'utf8'));
   if (!picked?.length) throw new Error('no addresses picked; run discover first');
-  for (let i = 0; i < SAMPLES; i++) {
+  // One sampler at a time: a lock holding the pid; a stale lock (dead pid) is taken over.
+  const lock = join(DIR, 'sampler.lock');
+  if (existsSync(lock)) {
+    const pid = Number(readFileSync(lock, 'utf8'));
+    let alive = false;
+    try { process.kill(pid, 0); alive = true; } catch {}
+    if (alive && pid !== process.pid) { console.error(`another sampler is running (pid ${pid}); not starting a second one`); process.exit(1); }
+  }
+  writeFileSync(lock, String(process.pid));
+  const release = () => { try { if (Number(readFileSync(lock, 'utf8')) === process.pid) unlinkSync(lock); } catch {} };
+  process.on('exit', release);
+  for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => process.exit(130));
+  const saved = readSamples();
+  const baseRequests = saved.at(-1)?.requests ?? 0;
+  const firstAt = saved.length ? Date.parse(saved[0].at) : null;
+  const deadline = () => (firstAt ?? Date.now()) + RUN_HOURS * 3_600_000;
+  let last = saved.length ? Date.parse(saved.at(-1).at) : null;
+  let i = saved.length;
+  if (saved.length) console.log(`${new Date().toISOString()} resuming: ${saved.length} saved samples, first ${saved[0].at}, last ${saved.at(-1).at}, window ends ${new Date(deadline()).toISOString()}`);
+  if (last != null && last >= deadline()) { console.log('window already complete; nothing to do'); return; }
+  for (;;) {
+    if (last != null) {
+      const wait = last + EVERY_MS - Date.now();
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    }
     const at = new Date();
     let rows = null, error = null;
     try { rows = (await gql(STATUS_Q(picked))).dustGenerationStatus; } catch (e) { error = String(e?.message ?? e).slice(0, 200); }
-    appendFileSync(join(DIR, 'samples.jsonl'), JSON.stringify({ i, at: at.toISOString(), rows, error, requests: indexerStats.requests }) + '\n');
-    console.log(`${at.toISOString()} sample ${i + 1}/${SAMPLES}${error ? ' ERROR ' + error : ''} (indexer requests ${indexerStats.requests})`);
-    if (i < SAMPLES - 1) await new Promise((r) => setTimeout(r, EVERY_MS));
+    const requests = baseRequests + indexerStats.requests;
+    appendFileSync(join(DIR, 'samples.jsonl'), JSON.stringify({ i, at: at.toISOString(), rows, error, requests }) + '\n');
+    console.log(`${at.toISOString()} sample ${i + 1}${error ? ' ERROR ' + error : ''} (indexer requests ${requests} in total)`);
+    last = at.getTime(); i++;
+    if (last >= deadline()) break;
   }
 }
 
@@ -123,48 +156,53 @@ async function cnightChanges(stakeAddr, fromHeight, toTime) {
   return { txs: txs.length, cnightTxs };
 }
 
+// Gap-tolerant: each address's rate is (capacity at its last valid sample - capacity at
+// its first) / time between them, so missing samples in between don't matter. The drop
+// rules cover the whole span, gaps included: cNIGHT moves on Cardano are read from the
+// chain for the whole span (plus LOOKBACK_H before it), and a balance change, a full
+// reservoir or a capacity drop shows in the samples either side of a gap.
+const MIN_SPAN_H = 6;
 async function report() {
   const params = JSON.parse(readFileSync(join(here, '..', 'data', 'mainnet_params.json'), 'utf8'));
   const decay = params.dust.generation_decay_rate; // SPECK per STAR per second
   const TOL = 0.005;
-  const samples = readFileSync(join(DIR, 'samples.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((s) => s.rows);
-  const t0 = Date.parse(samples[0].at) / 1000, t1 = Date.parse(samples.at(-1).at) / 1000;
-  const fromBlock = (await koiosGet(`blocks?block_time=lte.${Math.floor(t0 - LOOKBACK_H * 3600)}&order=block_time.desc&limit=1&select=block_height,block_time`))[0];
+  const all = readSamples().filter((s, k, a) => a.findIndex((x) => x.at === s.at) === k);
+  const samples = all.filter((s) => s.rows);
   const byAddr = new Map();
   for (const s of samples) for (const r of s.rows) {
     if (!byAddr.has(r.cardanoRewardAddress)) byAddr.set(r.cardanoRewardAddress, []);
-    byAddr.get(r.cardanoRewardAddress).push({ t: Date.parse(s.at) / 1000, cap: BigInt(r.currentCapacity), max: BigInt(r.maxCapacity), night: BigInt(r.nightBalance), rate: BigInt(r.generationRate) });
+    byAddr.get(r.cardanoRewardAddress).push({ at: s.at, t: Date.parse(s.at) / 1000, cap: BigInt(r.currentCapacity), max: BigInt(r.maxCapacity), night: BigInt(r.nightBalance), rate: BigInt(r.generationRate), registered: r.registered });
   }
   const addresses = [];
-  for (const [addr, pts] of byAddr) {
-    const night = Number(pts[0].night);
-    // Rate on every address, survivor or not, so the dropped ones can be seen too.
-    const n = pts.length, ts = pts.map((p) => p.t), cs = pts.map((p) => Number(p.cap));
-    const mt = ts.reduce((a, x) => a + x, 0) / n, mc = cs.reduce((a, x) => a + x, 0) / n;
-    const slope = n >= 3 ? ts.reduce((a, t, i) => a + (t - mt) * (cs[i] - mc), 0) / ts.reduce((a, t) => a + (t - mt) ** 2, 0) : null; // SPECK/s
-    const perStar = slope == null ? null : slope / night;
-    const cardano = await cnightChanges(addr, fromBlock.block_height, t1);
+  for (const [addr, all_] of byAddr) {
+    const pts = all_.filter((p) => p.registered);
+    const first = pts[0], last = pts.at(-1);
+    const spanH = pts.length >= 2 ? (last.t - first.t) / 3600 : 0;
+    const night = first ? Number(first.night) : 0;
+    const perStar = pts.length >= 2 && night > 0 ? Number(last.cap - first.cap) / (last.t - first.t) / night : null; // SPECK/STAR/s
+    const fromT = Math.floor((first?.t ?? 0) - LOOKBACK_H * 3600);
+    const fromBlock = first ? (await koiosGet(`blocks?block_time=lte.${fromT}&order=block_time.desc&limit=1&select=block_height,block_time`))[0] : null;
+    const cardano = first ? await cnightChanges(addr, fromBlock.block_height, last.t) : { txs: 0, cnightTxs: [] };
     const dropped = [];
     if (cardano.cnightTxs.length) dropped.push(`cNIGHT UTXOs changed on Cardano (${cardano.cnightTxs.length} tx)`);
     if (pts.some((p) => p.cap >= p.max)) dropped.push('currentCapacity reached maxCapacity');
-    if (pts.some((p) => p.night !== pts[0].night)) dropped.push('nightBalance changed on Midnight');
-    if (n < 3) dropped.push(`only ${n} samples`);
+    if (pts.some((p) => p.night !== first.night)) dropped.push('nightBalance changed on Midnight');
+    if (pts.some((p, k) => k > 0 && p.cap < pts[k - 1].cap)) dropped.push('capacity fell between samples (DUST spent)');
+    if (all_.length !== pts.length) dropped.push('not registered in some samples');
     const vs = perStar == null ? null : perStar / decay - 1;
-    addresses.push({ addr, night: night / 1e6, points: n, hours: (ts.at(-1) - ts[0]) / 3600,
-      capacityShareOfMaxAtEnd: Number(pts.at(-1).cap * 10000n / pts.at(-1).max) / 10000,
-      cardanoTxsInWindow: cardano.txs, cnightTxs: cardano.cnightTxs,
-      observedSpeckPerStarPerS: perStar, declaredSpeckPerStarPerS: Number(pts[0].rate) / night,
-      observedDustPerNightPerDay: perStar == null ? null : perStar * 1e6 * 86400 / 1e15,
-      vsParameter: vs, survived: dropped.length === 0, dropped,
-      withinTolerance: dropped.length === 0 && vs != null ? Math.abs(vs) < TOL : null });
+    const status = dropped.length ? 'dropped' : spanH < MIN_SPAN_H ? 'inconclusive' : Math.abs(vs) < TOL ? 'matches' : 'does not match';
+    addresses.push({ addr, status, night: night / 1e6, validSamples: pts.length, first: first?.at, last: last?.at, spanHours: Number(spanH.toFixed(2)),
+      cardanoTxsInSpan: cardano.txs, cnightTxs: cardano.cnightTxs, capacityShareOfMaxAtEnd: last ? Number(last.cap * 10000n / last.max) / 10000 : null,
+      observedSpeckPerStarPerS: perStar, observedDustPerNightPerDay: perStar == null ? null : perStar * 1e6 * 86400 / 1e15,
+      declaredSpeckPerStarPerS: first ? Number(first.rate) / night : null, vsParameter: vs, dropped });
   }
-  const survivors = addresses.filter((a) => a.survived);
-  const verdict = survivors.length < 3 ? 'inconclusive' : survivors.every((a) => a.withinTolerance) ? 'matches' : 'does not match';
-  const out = { parameter: { generationDecayRate: decay, dustPerNightPerDay: decay * 1e6 * 86400 / 1e15 }, tolerance: TOL,
-    window: { from: samples[0].at, to: samples.at(-1).at, cardanoLookbackFromBlock: fromBlock.block_height, lookbackHours: LOOKBACK_H },
-    samples: samples.length, indexerRequests: samples.at(-1)?.requests, koiosRequests,
+  const survivors = addresses.filter((a) => a.status === 'matches' || a.status === 'does not match');
+  const verdict = survivors.length < 3 ? 'inconclusive' : survivors.every((a) => a.status === 'matches') ? 'matches' : 'does not match';
+  const out = { parameter: { generationDecayRate: decay, dustPerNightPerDay: decay * 1e6 * 86400 / 1e15 }, tolerance: TOL, minSpanHours: MIN_SPAN_H, lookbackHours: LOOKBACK_H,
+    samplesTaken: all.length, samplesWithData: samples.length, firstSample: all[0]?.at, lastSample: all.at(-1)?.at,
+    indexerRequests: all.at(-1)?.requests, koiosRequests,
     survived: `${survivors.length} of ${addresses.length}`, addresses, verdict,
-    rule: 'Drop an address if its cNIGHT UTXOs changed on Cardano during the window (or the lookback before it), its currentCapacity reached maxCapacity, or its nightBalance changed. Compare each survivor to the parameter on its own; fewer than 3 survivors is inconclusive.' };
+    rule: 'Rate per address = (capacity at last valid sample - capacity at first) / time between them / NIGHT. Dropped if, anywhere in that span (gaps included), its cNIGHT UTXOs changed on Cardano (from 6 h before the span), its currentCapacity reached maxCapacity, its nightBalance changed, or its capacity fell. Under 6 h between first and last valid sample: inconclusive. Fewer than 3 surviving addresses with at least 6 h: inconclusive overall.' };
   if (!process.env.DRY) writeFileSync(join(here, '..', 'data', 'dust_generation_check.json'), JSON.stringify({ at: new Date().toISOString(), ...out }, null, 2) + '\n');
   console.log(JSON.stringify(out, (k, v) => (k === 'addr' ? v.slice(0, 16) + '…' : v), 2));
 }

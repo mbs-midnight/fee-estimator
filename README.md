@@ -50,6 +50,29 @@ stored as five fractions of the block limits plus the price and factors it was
 charged at. The fee is never stored; `src/model.js` computes it at run time, so
 the price scenario re-prices every preset consistently.
 
+### DUST generation check
+
+`scripts/verify_dust_generation.mjs` checks mainnet's DUST generation rate
+against the parameter by sampling real registered cNIGHT holders' DUST
+capacity every hour for 24 hours (one indexer request per sample; Cardano
+reads go to Koios, keyless):
+
+```bash
+node --env-file=.env.mainnet scripts/verify_dust_generation.mjs discover   # pick 3-5 addresses -> data/scan/dustgen/picked.json
+node --env-file=.env.mainnet scripts/verify_dust_generation.mjs sample >> data/scan/dustgen/sample.log 2>&1; node scripts/verify_dust_generation.mjs report
+```
+
+The second line is also the **restart command**: each sample is appended to
+`data/scan/dustgen/samples.jsonl` as it's taken, and a restarted sampler
+continues from those samples until 24 h after the first one (a lock stops a
+second sampler running at once). The report tolerates gaps: each address's rate
+is taken from its first and last valid samples, and the drop rules (cNIGHT moved
+on Cardano, capacity reached the cap or fell, NIGHT balance changed) cover the
+whole span. It writes `data/dust_generation_check.json`.
+
+**Never reuse the first run's command, which began with
+`rm -f data/scan/dustgen/samples.jsonl`:** it deletes the saved samples.
+
 ## Automatic refresh
 
 `.github/workflows/refresh.yml` keeps the data current. Nothing reaches `main`

@@ -12,7 +12,9 @@
     "test": "node --test src/model.test.mjs",
     "netparams": "node --env-file-if-exists=.env.mainnet scripts/netparams.mjs",
     "scan": "node --env-file-if-exists=.env.mainnet scripts/scan_mainnet.mjs",
-    "preflight": "node --env-file-if-exists=.env.mainnet scripts/preflight.mjs"
+    "preflight": "node --env-file-if-exists=.env.mainnet scripts/preflight.mjs",
+    "param-history": "node --env-file-if-exists=.env.mainnet scripts/param_history.mjs",
+    "analyze": "node scripts/analyze_scan.mjs"
   },
   "dependencies": {
     "react": "^19.2.4",

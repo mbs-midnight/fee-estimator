@@ -13,17 +13,6 @@ ledger-9 mainnet.
 Predecessors: v1 (night-estimator.vercel.app, superseded), and the September
 Compact benchmarks and indexer probe.
 
-## What changed from v1
-
-| | v1 (night-estimator.vercel.app) | v3 (this) |
-|---|---|---|
-| Fee model | two tiers, 0.30 / ~0.67 DUST, +0.004 per write | the ledger's own formula on measured five-dimension costs |
-| Calibration | 5 explorer readings, preprod | 41,731 ledger-9 mainnet transactions costed with `Transaction.cost(params)` and compared with the fee each was charged |
-| Price | fixed multipliers per "congestion level" (4×, 10×) | the actual controller: `1 + logit(fullness)/100` per block, floor of 10 |
-| Block size | 200,000 B | 1,000,000 B (live parameter; the 200,000 was the genesis default) |
-| Transfers | 0.30 DUST | 0.26 DUST |
-| Contract calls | "±3% regardless of complexity" | 0.08 – 3.49 DUST across the mainnet call presets; state writes, not the proof, drive the spread |
-
 ## Run
 
 ```bash
@@ -60,9 +49,6 @@ Each preset is one real mainnet transaction, the median-fee member of a family,
 stored as five fractions of the block limits plus the price and factors it was
 charged at. The fee is never stored; `src/model.js` computes it at run time, so
 the price scenario re-prices every preset consistently.
-
-The ledger-8 and pre-9.1 stagenet data that v3 was first built on is in
-`data/archive/`, with the September presets, and is not used.
 
 ## Automatic refresh
 
@@ -197,16 +183,18 @@ only if the network starts filling a different resource.
 - **Mainnet sponsorship costs real DUST.** Mainnet has run ledger 9 since
   6 November 2026 (block 3,346,139) and has sat at or within 1% of the floor price of 10 since.
   A typical contract call costs about 0.27 DUST.
-- **The fallible segment no longer doubles the write cost.** v3 measured 0.26
-  vs 0.55 DUST for the same transfer in the guaranteed and fallible segments on
-  pre-9.1 stagenet. On mainnet the same entry point costs the same in either
-  segment (`leave`: identical bytes written, 0.996×). Mainnet has no
-  fallible-segment transfers to compare directly.
-- **Concurrency is UTXO count, not wallet count.** The wallet SDK tracks
-  pending DUST per DUST UTXO, and each NIGHT UTXO backs one DUST UTXO, so a
-  wallet can have as many transactions in flight as it has NIGHT UTXOs.
-  Verified on stagenet (2026-09-11) with Wallet SDK 1.x; not yet re-verified on
-  Wallet SDK 2, which mainnet requires.
+- **The fallible segment costs the same as the guaranteed one.** On mainnet the
+  same entry point costs the same in either segment (`leave`: identical bytes
+  written, 0.996×). Mainnet has no fallible-segment transfers to compare
+  directly.
+- **Concurrency is UTXO count, not wallet count.** Wallet SDK 2 books the DUST
+  coin a transaction spends from the moment it's built (its transaction
+  lifecycle service tracks it) until a block spends it, its TTL passes or it's
+  reverted. Each registered NIGHT UTXO backs one DUST coin, so a wallet can have
+  as many transactions in flight as it has registered NIGHT UTXOs. Measured
+  with SDK 2.0.1 on a local devnet (`data/local_measurements.md`). Whether each
+  cNIGHT UTXO on Cardano gets its own DUST coin on mainnet is documented but not
+  yet measured (`data/mainnet_test_plan.md`).
 
 ## Holding NIGHT for DUST
 
@@ -218,8 +206,45 @@ until governance enables it.
 ## Limits
 
 Ledger-level costs only. Proving time, proof-server capacity and mempool ingest
-are not modeled beyond the "seconds in flight" input, whose help text cites
-stagenet timings from before proof server 9.0. DUST registration, fallible
+are not modeled beyond the "seconds in flight" input (30 s is an example). Its
+help text cites proving times measured locally (`data/local_measurements.md`);
+they depend on the machine, not the network. DUST registration, fallible
 transfers and batch payouts have no ledger-9 mainnet example yet and are not
-among the presets. Ledger 8 had a price floor of 5.4×10⁻¹⁸, which is why every
-mainnet transaction cost 1 SPECK before the upgrade; that is history now.
+among the presets.
+
+## Local measurements
+
+`scripts/devnet/` runs a local ledger-9 devnet at mainnet's versions (node
+2.1.101, indexer 4.4.101, proof server 9.0.2) and measures, without touching
+mainnet: proving time, in-flight concurrency and coin selection on Wallet SDK
+2.0.1, and how the SDK dates a DUST spend. Results and how to reproduce them:
+`data/local_measurements.md`.
+
+## History
+
+Nothing in this section feeds the page.
+
+- v3 was first calibrated in September 2026 on ledger-8 mainnet and preview and
+  on pre-release ledger-9 stagenet. That data and the September presets are in
+  `data/archive/` (see `data/archive/README.md`), with the September capacity
+  report (`CAPACITY_CEILING.html`).
+- v3 then measured 0.26 vs 0.55 DUST for the same transfer in the guaranteed
+  and fallible segments on pre-9.1 stagenet ("the fallible segment doubles the
+  write cost"). Ledger 9.1.0.1 nets each segment's writes separately; on mainnet
+  the two now cost the same.
+- Concurrency was first verified on stagenet (2026-09-11) with Wallet SDK 1.x,
+  before the local SDK 2 measurement above.
+- Ledger 8 had a price floor of 5.4×10⁻¹⁸, which is why every mainnet
+  transaction cost 1 SPECK before the ledger-9 upgrade.
+
+### v1 vs v3 (September 2026)
+
+| | v1 (night-estimator.vercel.app) | v3 (this) |
+|---|---|---|
+| Fee model | two tiers, 0.30 / ~0.67 DUST, +0.004 per write | the ledger's own formula on measured five-dimension costs |
+| Calibration | 5 explorer readings, preprod | 41,731 ledger-9 mainnet transactions costed with `Transaction.cost(params)` and compared with the fee each was charged |
+| Price | fixed multipliers per "congestion level" (4×, 10×) | the actual controller: `1 + logit(fullness)/100` per block, floor of 10 |
+| Block size | 200,000 B | 1,000,000 B (live parameter; the 200,000 was the genesis default) |
+| Transfers | 0.30 DUST | 0.26 DUST |
+| Contract calls | "±3% regardless of complexity" | 0.08 – 3.49 DUST across the mainnet call presets; state writes, not the proof, drive the spread |
+

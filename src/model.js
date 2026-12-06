@@ -18,16 +18,22 @@
 // ---- protocol constants -------------------------------------------------------
 export const SPECKS_PER_DUST = 1e15;
 export const STARS_PER_NIGHT = 1e6;
-export const NIGHT_DUST_RATIO = 5e9;        // SPECK of capacity per STAR  -> 5 DUST per NIGHT
-export const GENERATION_DECAY_RATE = 8267;  // SPECK per STAR per second
-export const BLOCK_TIME_S = 6;
 export const PRICE_ADJUSTMENT_A = 100;      // default only; pass presets.params.priceAdjustmentA
 
-export const DUST_CAP_PER_NIGHT = NIGHT_DUST_RATIO * STARS_PER_NIGHT / SPECKS_PER_DUST; // 5
-export const DUST_PER_NIGHT_PER_DAY = GENERATION_DECAY_RATE * STARS_PER_NIGHT * 86400 / SPECKS_PER_DUST; // 0.7142688
-// ledger/src/dust.rs:978 DustParameters::time_to_cap: night_dust_ratio.div_ceil(generation_decay_rate)
-export const TIME_TO_CAP_S = Math.ceil(NIGHT_DUST_RATIO / GENERATION_DECAY_RATE); // 604,815 s ~= 7.0 days
-export const BLOCKS_PER_DAY = 86400 / BLOCK_TIME_S;
+// ---- DUST generation, from mainnet's DUST parameters ----------------------------
+// `dust` is params.json's dust block (decoded from mainnet ledgerParameters by the
+// daily refresh; governance can change it): nightDustRatio (SPECK of capacity per
+// STAR) and generationDecayRate (SPECK per STAR per second). Block time likewise
+// comes from params.json (measured over the last 1,000 mainnet blocks).
+export function dustRates(dust) {
+  if (!dust?.nightDustRatio || !dust?.generationDecayRate) throw new Error('dustRates: DUST parameters missing (params.json dust)');
+  return {
+    capPerNight: dust.nightDustRatio * STARS_PER_NIGHT / SPECKS_PER_DUST,                    // 5 DUST at today's parameters
+    perNightPerDay: dust.generationDecayRate * STARS_PER_NIGHT * 86400 / SPECKS_PER_DUST,    // 0.7142688
+    // ledger/src/dust.rs:978 DustParameters::time_to_cap: night_dust_ratio.div_ceil(generation_decay_rate)
+    timeToCapS: Math.ceil(dust.nightDustRatio / dust.generationDecayRate),                   // 604,815 s ~= 7.0 days
+  };
+}
 
 // ---- fee -------------------------------------------------------------------------
 // fee_DUST = price * ( max(f_read*r, f_compute*c, f_block*b) + f_write*(w + churn) )
@@ -81,7 +87,21 @@ export function blocksToMultiply(factor, fullness, a = PRICE_ADJUSTMENT_A) {
 
 // ---- budget -----------------------------------------------------------------------
 // rows: [{ frac, txPerDay }]
-export function budget({ rows, price, factors, bufferPct, nightUsd, peakTxPerHour, peakHours, inflightSeconds, utxosPerWallet = 1, peaksPerDay = 1 }) {
+// Peak inputs describe how the daily total bunches up, so they can't add up to
+// more than it. Returns null when consistent, else { code, message }.
+export const PEAK_ERRORS = {
+  peaksExceedDaily: 'Your peaks add up to more transactions than your daily total.',
+  peaksExceedDay: 'Your peaks last more than 24 hours a day.',
+};
+export function checkPeak({ txPerDay, peakTxPerHour, peakHours, peaksPerDay }) {
+  const hours = Math.max(peakHours, 0) * Math.max(peaksPerDay, 0);
+  if (hours > 24 * (1 + 1e-9)) return { code: 'peaksExceedDay', message: PEAK_ERRORS.peaksExceedDay };
+  if (Math.max(peakTxPerHour, 0) * hours > txPerDay * (1 + 1e-9)) return { code: 'peaksExceedDaily', message: PEAK_ERRORS.peaksExceedDaily };
+  return null;
+}
+
+export function budget({ rows, price, factors, dust, bufferPct, nightUsd, peakTxPerHour, peakHours, inflightSeconds, utxosPerWallet = 1, peaksPerDay = 1 }) {
+  const { capPerNight: DUST_CAP_PER_NIGHT, perNightPerDay: DUST_PER_NIGHT_PER_DAY } = dustRates(dust);
   const priced = rows.map((r) => {
     const fee = feeDust(r.frac, price, factors);
     return { ...r, fee, dailyDust: fee * r.txPerDay };
@@ -92,6 +112,9 @@ export function budget({ rows, price, factors, bufferPct, nightUsd, peakTxPerHou
   // The most expensive transaction the mix actually sends: a UTXO that can't hold
   // it when full can never pay it, whatever the average.
   const maxFee = priced.filter((r) => r.txPerDay > 0).reduce((m, r) => Math.max(m, r.fee), 0);
+  // Inconsistent peak inputs: no sizing at all, rather than a number built on them.
+  const peakError = checkPeak({ txPerDay, peakTxPerHour, peakHours, peaksPerDay });
+  if (peakError) return { valid: false, error: peakError, txPerDay, peakTxPerDay: Math.max(peakTxPerHour, 0) * Math.max(peakHours, 0) * Math.max(peaksPerDay, 0) };
 
   // ---- sizing ----------------------------------------------------------------
   // The peak is PART OF the daily total: rows' txPerDay already include the peak
@@ -103,7 +126,6 @@ export function budget({ rows, price, factors, bufferPct, nightUsd, peakTxPerHou
   const offPeakHours = 24 - peakHoursPerDay;
   const peakBurnPerHour = peakTxPerHour * avgFee;
   const peakTxPerDay = peakTxPerHour * peakHoursPerDay;
-  const peakExceedsDaily = peakTxPerDay > txPerDay * (1 + 1e-9) || (peakHoursPerDay >= 24 && peaks > 0);
   const offPeakBurnPerHour = offPeakHours > 0 ? Math.max(0, dailyBurn - peakBurnPerHour * peakHoursPerDay) / offPeakHours : 0;
   // Gap between the end of one peak and the start of the next.
   const peakGapHours = peaks > 0 ? 24 / peaks - peakHours : Infinity;
@@ -119,8 +141,8 @@ export function budget({ rows, price, factors, bufferPct, nightUsd, peakTxPerHou
   //       N >= (peakBurn x peakHours + gap x offPeakBurn) / (genPerNightPerHour x (gap + peakHours)).
   //     With evenly spaced peaks this equals the daily equilibrium exactly: each
   //     peak-to-peak cycle burns 1/peaks of the day, and generation over a cycle
-  //     matches it. It binds only for inconsistent inputs (peak volume above the
-  //     daily total, where off-peak burn is clamped at 0).
+  //     matches it. It could bind only for inconsistent inputs, which checkPeak()
+  //     now refuses before this point; it stays as a guard.
   const nightForRefill = peaks > 0 && peakHours > 0 && peakBurnPerHour > 0
     ? (peakGapHours > 0
       ? (peakBurnPerHour * peakHours + peakGapHours * offPeakBurnPerHour) / (genPerNightPerHour * (peakGapHours + peakHours))
@@ -129,7 +151,7 @@ export function budget({ rows, price, factors, bufferPct, nightUsd, peakTxPerHou
   //  3. peak size: a full reservoir must last the whole peak,
   //       N x cap >= (peakBurn - N x genPerNightPerHour) x peakHours.
   //     A full reservoir holds about 7 days of generation, so this binds only if
-  //     one peak burns several times the whole daily total (inconsistent input).
+  //     one peak burns several times the whole daily total, which checkPeak() refuses.
   const nightForReservoir = peakHours > 0 && peakBurnPerHour > 0
     ? peakBurnPerHour * peakHours / (DUST_CAP_PER_NIGHT + genPerNightPerHour * peakHours)
     : 0;
@@ -147,21 +169,22 @@ export function budget({ rows, price, factors, bufferPct, nightUsd, peakTxPerHou
   const peakDrain = netDrainPerHour * peakHours;
   const nightForPeak = peakDrain > 0 ? peakDrain / DUST_CAP_PER_NIGHT : 0; // NIGHT of reservoir the peak uses
   // Refill after a peak, from generation minus the off-peak burn. With the
-  // sizing above this is always possible for valid inputs; the guard stays for
-  // inconsistent ones.
+  // sizing above this is always possible; the guard stays.
   const surplusPerDay = dailyGeneration - dailyBurn;
   const refillPerHour = generationPerHour - offPeakBurnPerHour;
   const noSurplus = peakDrain > 0 && refillPerHour <= 0;
   const refillHours = peakDrain <= 0 ? 0 : noSurplus ? Infinity : peakDrain / refillPerHour;
   const refillBeforeNextPeak = peakDrain <= 0 || (Number.isFinite(refillHours) && refillHours <= peakGapHours * (1 + 1e-9) + 1e-9);
 
-  // Concurrency. The wallet SDK tracks pending DUST per DUST UTXO, not per
-  // wallet (dust-wallet CoreWallet.pendingDust; verified on stagenet 2026-09-11:
-  // a wallet with 6 DUST coins pre-proved 6 transactions, pending rising by one
-  // per build). Each NIGHT UTXO backs exactly one DUST UTXO, so the number of
-  // transactions a wallet can have in flight is its NIGHT UTXO count, provided
-  // each UTXO's DUST covers a fee. The balancer selects smallest-first and
-  // drains tiny coins into whatever it builds, so UTXOs should be equal-sized.
+  // Concurrency. Wallet SDK 2 books the DUST coin a transaction spends as soon as
+  // it is built (dust-wallet pendingDust, tracked by the facade's transaction
+  // lifecycle service) until a block spends it, its TTL passes, or it is reverted.
+  // Each registered NIGHT UTXO backs one DUST coin, so a wallet can have as many
+  // transactions in flight as it has registered NIGHT UTXOs. Measured with SDK
+  // 2.0.1 on a local devnet, 2026-12-06 (src/local_measurements.json): 5 coins, 5
+  // transactions built and held, the 6th refused. Coin selection takes the
+  // smallest coin first (dust-wallet chooseCoin), so UTXOs should be equal-sized.
+  // Not yet measured: whether each cNIGHT UTXO on Cardano gets its own DUST coin.
   const peakTxPerSecond = peakTxPerHour / 3600;
   const concurrent = Math.max(1, Math.ceil(peakTxPerSecond * inflightSeconds));
   const utxos = Math.max(1, Math.floor(utxosPerWallet));
@@ -191,7 +214,7 @@ export function budget({ rows, price, factors, bufferPct, nightUsd, peakTxPerHou
     nightEquilibrium, nightRecommended, reservoirDust, dailyGeneration,
     surplusPerDay, noSurplus, peakGapHours, refillBeforeNextPeak, refillPerHour,
     sizedBy, nightForBurn, nightForRefill, nightForReservoir,
-    peakTxPerDay, peakExceedsDaily, offPeakBurnPerHour, peakHoursPerDay,
+    valid: true, peakTxPerDay, offPeakBurnPerHour, peakHoursPerDay,
     runwayDaysNoGeneration: dailyBurn > 0 ? reservoirDust / dailyBurn : Infinity,
     peakBurnPerHour, generationPerHour, netDrainPerHour, burstHoursCovered, nightForPeak, peakDrain, refillHours,
     concurrent, utxos, walletsNeeded, totalUtxos, nightPerWallet, nightPerUtxo,

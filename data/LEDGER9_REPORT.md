@@ -134,6 +134,18 @@ These are transactions whose only content is one intent with one DUST spend:
 
 ## 6. Open items
 
+> **Update 2026-12-06:**
+> - **Item 2 (per-UTXO concurrency on SDK 2):** measured on a local devnet with SDK 2.0.1.
+>   One DUST coin per registered NIGHT UTXO, and N coins allow N transactions in flight
+>   (`data/local_measurements.md`). Whether each **cNIGHT** UTXO on Cardano gets its own
+>   coin still needs mainnet: `data/mainnet_test_plan.md`.
+> - **Item 4 (proving-time help text):** re-measured locally on proof server 9.0.2.
+> - **Item 5:** `CAPACITY_CEILING.html` moved to `data/archive/` with a "not current"
+>   banner.
+> - **Item 1 (preprod presets):** still deferred.
+> - **Item 3 (v1 site):** unchanged.
+
+
 1. **Preprod presets** (`dust_registration`, `transfer_fallible`,
    `batch_payout_40`): deferred. They need a Blockfrost preprod project ID, a
    dedicated wallet seed in `.env.preprod`, and 5+ tNIGHT UTXOs (4 registered,

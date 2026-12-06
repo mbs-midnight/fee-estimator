@@ -18,6 +18,7 @@ export const THRESHOLDS = {
   presetFeeChange: 0.02,
   // Daily: what counts as a material change in the live parameters.
   priceChange: 0.01,
+  blockTimeChange: 0.02,           // average over the last 1,000 blocks
   settledTolerance: 0.01,
 };
 
@@ -81,6 +82,8 @@ export function materialChange(committed, fresh) {
   const was = committed.samples?.medianPrice ?? committed.fee_prices?.overall_price;
   const now = fresh.samples.medianPrice;
   if (Math.abs(now / was - 1) > THRESHOLDS.priceChange) reasons.push(`median price ${was} -> ${now}`);
+  const bt0 = committed.block_time?.seconds, bt1 = fresh.block_time?.seconds;
+  if (bt1 && (!bt0 || Math.abs(bt1 / bt0 - 1) > THRESHOLDS.blockTimeChange)) reasons.push(`block time ${bt0 ?? 'unmeasured'} -> ${bt1} s`);
   return reasons;
 }
 

@@ -1,0 +1,54 @@
+{
+  "measuredOn": "2026-12-06",
+  "where": "local devnet (node 2.1.101, indexer 4.4.101), scripts/devnet",
+  "machine": {
+    "cpu": "Apple M4 Max",
+    "cores": 16,
+    "proofServer": "9.0.2",
+    "proofServerJobCapacity": 10
+  },
+  "walletSdk": "2.0.1",
+  "note": "Proving time depends on the machine and proof server, not on the network.",
+  "prove": {
+    "dustOnlySpend": {
+      "medianMs": 246,
+      "p90Ms": 261,
+      "n": 10
+    },
+    "unshieldedTransfer": {
+      "medianMs": 243,
+      "p90Ms": 250,
+      "n": 10
+    },
+    "shieldedTransfer2Outputs": {
+      "medianMs": 2591,
+      "p90Ms": 2620,
+      "n": 10
+    },
+    "contractCallCircuit": {
+      "medianMs": 72,
+      "p90Ms": 79,
+      "n": 10
+    },
+    "contractCallDustSpend": {
+      "medianMs": 248,
+      "p90Ms": 254,
+      "n": 10
+    }
+  },
+  "inflight": {
+    "dustCoins": 5,
+    "builtAndHeld": 5,
+    "refusedAt": 6,
+    "refusal": "Insufficient Funds: could not balance dust",
+    "includedInOneBlock": true,
+    "coinSelection": "smallest available coin first"
+  },
+  "ctime": {
+    "datedAt": "a block timestamp (the newest block the wallet had synced)",
+    "lagBehindWallClockS": [
+      13.812,
+      18.517
+    ]
+  }
+}

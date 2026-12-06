@@ -1,0 +1,26 @@
+{
+  "name": "fee-estimator-devnet-measurements",
+  "private": true,
+  "type": "module",
+  "description": "Local-devnet measurements for the estimator: proving time, wallet in-flight concurrency, DUST coin selection, DUST ctime. Never touches mainnet. Isolated from the estimator's own dependencies.",
+  "//versions": "Exact pins at the mainnet support matrix: Wallet SDK 2.0.1, ledger-v9 1.0.2, Midnight.js 5.0.2, compact-runtime 0.21.0 (Compact 0.36.1).",
+  "dependencies": {
+    "@midnightntwrk/wallet-sdk": "2.0.1",
+    "@midnightntwrk/ledger-v9": "1.0.2",
+    "@midnightntwrk/midnight-js-contracts": "5.0.2",
+    "@midnightntwrk/midnight-js-types": "5.0.2",
+    "@midnightntwrk/midnight-js-protocol": "5.0.2",
+    "@midnightntwrk/midnight-js-http-client-proof-provider": "5.0.2",
+    "@midnightntwrk/midnight-js-indexer-public-data-provider": "5.0.2",
+    "@midnightntwrk/midnight-js-node-zk-config-provider": "5.0.2",
+    "@midnightntwrk/midnight-js-level-private-state-provider": "5.0.2",
+    "@midnightntwrk/midnight-js-utils": "5.0.2",
+    "@midnight-ntwrk/compact-runtime": "0.21.0",
+    "ws": "8.18.3"
+  },
+  "scripts": {
+    "up": "docker compose -f compose.yml up -d",
+    "down": "docker compose -f compose.yml down -v",
+    "compact": "cd contract && compact compile +0.36.1 counter.compact managed/counter"
+  }
+}

@@ -75,8 +75,12 @@ function costTx(t, block, parent) {
     const shape = parseTx(tx.toString(false));
     const netting = transcriptNetting(shape);
     const fam = familyKey(shape, actions);
+    // The time the wallet dated its DUST spend at. Wallet SDK 2 dates a spend at the
+    // timestamp of the newest block it had synced (not wall clock); see data/local_measurements.md.
+    const ctimes = [...(tx.intents?.values?.() ?? [])].map((i) => i.dustActions?.ctime).filter(Boolean).map((d) => d.getTime());
+    const dustCtime = ctimes.length ? new Date(Math.max(...ctimes)).toISOString() : null;
     return {
-      familyKey: fam.key, familyLabel: fam.label,
+      familyKey: fam.key, familyLabel: fam.label, dustCtime,
       ...base, exactFee, modelFee, abs,
       pct: Object.fromEntries(DIMS.map((k) => [k, 100 * frac[k]])),
       price, factors,

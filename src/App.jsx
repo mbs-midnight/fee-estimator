@@ -4,9 +4,10 @@ import PARAMS from './params.json';
 import { HEARTBEAT_URL, banner as bannerFor, stampText, calibrationLine } from './status.js';
 import { switchHistory, fullBlockPhrase, mainnetToday, DIM_LABEL } from './copy.js';
 import { EXAMPLE_NIGHT_USD, fetchNightUsd } from './price.js';
+import LOCAL from './local_measurements.json';
 import {
   budget, feeDust, feeAnatomy, priceMultiplier, blocksToMultiply, clampFactors,
-  DUST_CAP_PER_NIGHT, DUST_PER_NIGHT_PER_DAY, TIME_TO_CAP_S, SPECKS_PER_DUST, BLOCK_TIME_S,
+  SPECKS_PER_DUST, dustRates,
 } from './model.js';
 
 // Layout rule (2026-12): the calculator shows numbers and at most one line of
@@ -19,11 +20,15 @@ const FLOOR = PARAMS.minBlockPrice;
 const A = PARAMS.priceAdjustmentA;
 const SCENARIOS = PARAMS.scenarios; // [current, ...what-ifs], built by scripts/refresh/build_params.mjs
 const CURRENT = SCENARIOS.find((s) => s.current);
+// Measured from mainnet by the daily refresh: block time (last 1,000 blocks) and DUST parameters.
+const BLOCK_TIME_S = PARAMS.blockTimeS;
+const { capPerNight: DUST_CAP_PER_NIGHT, perNightPerDay: DUST_PER_NIGHT_PER_DAY, timeToCapS: TIME_TO_CAP_S } = dustRates(PARAMS.dust);
 const LIMITS = PARAMS.blockLimits;
 const RATIO = 1 / PARAMS.costDimensionMinRatio;
 const byId = Object.fromEntries(PRESETS.map((p) => [p.id, p]));
 const PLURAL = { read: true, write: true };
 const SWITCH_HISTORY = switchHistory(PARAMS.regimes, 2);
+const fDate = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const fDay = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 const fDayRange = (a, b) => {
   const [da, ma] = fDay(a).split(' '), [db, mb] = fDay(b).split(' ');
@@ -49,9 +54,10 @@ const PRICE_SCENARIOS = [
     desc: `Mainnet's median price over the last day.` }] : []),
   { id: 'floor', label: `Floor (${FLOOR})`, mult: 1,
     desc: PARAMS.priceAboveFloor ? 'The ledger-9 minimum block price.' : 'Mainnet’s price today, and wherever blocks stay under 50% full.' },
-  { id: 'x2', label: '2×', mult: 2, desc: 'About 6 minutes of 75%-full blocks.' },
-  { id: 'x5', label: '5×', mult: 5, desc: 'About 15 minutes of 75%-full blocks.' },
-  { id: 'x10', label: '10×', mult: 10, desc: 'About 21 minutes of 75%-full blocks. There is no ceiling.' },
+  // How long sustained 75%-full blocks take to multiply the price, from the live
+  // price-adjustment parameter and the measured block time.
+  ...[2, 5, 10].map((m) => ({ id: `x${m}`, label: `${m}×`, mult: m,
+    desc: `About ${Math.round(blocksToMultiply(m, 0.75, A) * BLOCK_TIME_S / 60)} minutes of 75%-full blocks.${m === 10 ? ' There is no ceiling.' : ''}` })),
 ];
 
 const fmt = (n, d = 2) => {
@@ -65,6 +71,15 @@ const fmt = (n, d = 2) => {
   if (a >= 1e4) return n.toLocaleString('en-US', { maximumFractionDigits: 0 });
   return n.toLocaleString('en-US', { maximumFractionDigits: d });
 };
+// Proving times from the local devnet run (scripts/devnet, data/local_measurements.md).
+const PROVE_ROWS = [
+  ['Unshielded transfer', LOCAL.prove.unshieldedTransfer],
+  ['DUST-only spend', LOCAL.prove.dustOnlySpend],
+  ['Contract call (circuit + DUST spend)', { medianMs: LOCAL.prove.contractCallCircuit.medianMs + LOCAL.prove.contractCallDustSpend.medianMs, p90Ms: LOCAL.prove.contractCallCircuit.p90Ms + LOCAL.prove.contractCallDustSpend.p90Ms }],
+  ['Shielded transfer, 2 outputs', LOCAL.prove.shieldedTransfer2Outputs],
+];
+const PROVE_MAX_MS = Math.max(...PROVE_ROWS.map(([, m]) => m.p90Ms));
+const sec = (ms) => (ms < 1000 ? `${(ms / 1000).toFixed(2)} s` : `${(ms / 1000).toFixed(1)} s`);
 const fInt = (n) => (Number.isFinite(n) ? Math.ceil(n).toLocaleString('en-US') : '∞');
 const fHours = (h) => {
   if (!Number.isFinite(h)) return 'indefinitely';
@@ -171,7 +186,7 @@ export default function App() {
   const [peakTxPerHour, setPeakTxPerHour] = useState(300);
   const [peakHours, setPeakHours] = useState(2);
   const [peaksPerDay, setPeaksPerDay] = useState(1);
-  const [inflightSeconds, setInflightSeconds] = useState(30);
+  const [inflightSeconds, setInflightSeconds] = useState(PARAMS.inflightProxy?.p90S ?? 30);
   const [utxosPerWallet, setUtxosPerWallet] = useState(10);
   const [anatomyId, setAnatomyId] = useState('call_typical');
   const [regimeId, setRegimeId] = useState(CURRENT.id);
@@ -188,15 +203,23 @@ export default function App() {
 
   const plan = (factors, p) => budget({
     rows: rows.map((r) => ({ ...r, frac: byId[r.presetId].frac, recipients: byId[r.presetId].recipients })),
-    price: p, factors, bufferPct, nightUsd, peakTxPerHour, peakHours, peaksPerDay, inflightSeconds, utxosPerWallet,
+    price: p, factors, dust: PARAMS.dust, bufferPct, nightUsd, peakTxPerHour, peakHours, peaksPerDay, inflightSeconds, utxosPerWallet,
   });
-  const result = useMemo(() => plan(FACTORS, price),
+  const live = useMemo(() => plan(FACTORS, price),
     [rows, price, FACTORS, bufferPct, nightUsd, peakTxPerHour, peakHours, peaksPerDay, inflightSeconds, utxosPerWallet]);
   // Deltas next to the headline, one per scenario axis.
   const atCurrentResource = useMemo(() => plan(CURRENT.factors, price), [rows, price, bufferPct, nightUsd, peakTxPerHour, peakHours, peaksPerDay, inflightSeconds, utxosPerWallet]);
   const atFloorPrice = useMemo(() => plan(FACTORS, FLOOR), [rows, FACTORS, bufferPct, nightUsd, peakTxPerHour, peakHours, peaksPerDay, inflightSeconds, utxosPerWallet]);
-  const resourceDelta = regime.current ? 0 : result.nightRecommended / atCurrentResource.nightRecommended - 1;
-  const priceDelta = result.nightRecommended / atFloorPrice.nightRecommended - 1;
+  // Inconsistent peak inputs give no sizing: the results stay at the last valid
+  // ones, greyed out, until the inputs are fixed.
+  const lastValid = useRef(null);
+  if (live.valid) lastValid.current = {
+    result: live,
+    resourceDelta: regime.current ? 0 : live.nightRecommended / atCurrentResource.nightRecommended - 1,
+    priceDelta: live.nightRecommended / atFloorPrice.nightRecommended - 1,
+  };
+  const stale = !live.valid;
+  const { result, resourceDelta, priceDelta } = lastValid.current;
 
   const anatomyPreset = byId[anatomyId];
   const anatomy = feeAnatomy(anatomyPreset.frac, price, FACTORS);
@@ -320,18 +343,8 @@ export default function App() {
 
           <section className="panel">
             <h2>Peak load &amp; buffer</h2>
-            <div className="two">
-              <Field label="Safety buffer (%)" help="Extra NIGHT above the exact equilibrium."><Num value={bufferPct} onChange={setBufferPct} step={5} /></Field>
-              <Field label="NIGHT price (USD)" hint={priceHint} help="Only used for the dollar figures; the NIGHT number doesn’t depend on it.">
-                <div className="price-row">
-                  <Num value={nightUsd} onChange={setNightUsd} step={0.001} />
-                  <button type="button" className="pill price-live" onClick={useLivePrice} disabled={priceBusy}>
-                    {priceBusy ? 'Fetching…' : 'Use live price (CoinGecko)'}
-                  </button>
-                </div>
-                {priceError && <div className="hint price-error" role="status">{priceError}</div>}
-              </Field>
-              <Field label="Peak transactions per hour" hint="Part of your daily total, not extra."
+            <div className={'three' + (stale ? ' invalid' : '')}>
+              <Field label="Peak tx per hour" hint="Part of your daily total, not extra."
                 help="The busiest hour you expect to sponsor. These transactions are already counted in the per-day volumes above; the peak only says how they bunch up.">
                 <Num value={peakTxPerHour} onChange={setPeakTxPerHour} step={50} />
               </Field>
@@ -339,14 +352,22 @@ export default function App() {
               <Field label="Peaks per day" help="How often the peak repeats. Used to check that the reservoir refills before the next one.">
                 <Num value={peaksPerDay} onChange={setPeaksPerDay} min={0} step={1} />
               </Field>
-              <Field label="Seconds per transaction in flight" hint="Prove + submit + confirm."
-                help="Measured on stagenet in September 2026, before proof server 9.0: unshielded transfers proved in 1–5 s, contract calls took longer, a 70 KB shielded transfer took 84 s.">
+            </div>
+            {stale && <p className="field-error" role="alert">{live.error.message}</p>}
+            <div className="two">
+              <Field label="Seconds per transaction in flight"
+                hint={PARAMS.inflightProxy ? `Default ${PARAMS.inflightProxy.p90S} s, an upper bound measured on mainnet. Real time in flight is lower.` : 'Prove + submit + confirm.'}
+                help={<>Proving takes under {Math.ceil(PROVE_MAX_MS / 1000)} s on a recent laptop; the rest is waiting for blocks (one every {BLOCK_TIME_S} s).
+                  The default comes from mainnet and is refreshed weekly. <See to="time-in-flight">Time in flight</See></>}>
                 <Num value={inflightSeconds} onChange={setInflightSeconds} step={5} />
               </Field>
               <Field label="NIGHT UTXOs per wallet" hint="One transaction in flight per UTXO."
                 help="Keep them equal-sized; see Wallets & UTXOs for why.">
                 <Num value={utxosPerWallet} onChange={setUtxosPerWallet} min={1} step={1} />
               </Field>
+            </div>
+            <div className="two">
+              <Field label="Safety buffer (%)" help="Extra NIGHT above the exact equilibrium."><Num value={bufferPct} onChange={setBufferPct} step={5} /></Field>
             </div>
           </section>
 
@@ -402,7 +423,8 @@ export default function App() {
           </section>
         </div>
 
-        <div className="sticky">
+        <div className={'sticky' + (stale ? ' stale' : '')} aria-live="polite">
+          {stale && <p className="stale-note">Last valid result. Fix the peak inputs to update it.</p>}
           <div className={'hero' + (deficit ? ' deficit' : '')}>
             <div className="label">Hold this much NIGHT</div>
             <div className="big">{fInt(result.nightRecommended)}<small>NIGHT</small></div>
@@ -420,7 +442,20 @@ export default function App() {
             </div>
             <div className="sized-by">sized by: {result.sizedBy === 'daily burn' ? `daily burn + ${bufferPct}% buffer` : result.sizedBy}</div>
             <div className="stats">
-              <Stat k="At $" v={nightUsd > 0 ? `$${fmt(result.usdRecommended)}` : '—'} s={`at $${nightUsd} per NIGHT`} />
+              <div className="stat usd">
+                <div className="k">In dollars</div>
+                <div className="v">{nightUsd > 0 ? `$${fmt(result.usdRecommended)}` : '—'}</div>
+                <div className="price-controls">
+                  <label className="usd-price">
+                    <span>NIGHT price (USD)</span>
+                    <Num value={nightUsd} onChange={setNightUsd} step={0.001} />
+                  </label>
+                  <button type="button" className="pill price-live" onClick={useLivePrice} disabled={priceBusy}>
+                    {priceBusy ? 'Fetching…' : 'Use live price (CoinGecko)'}
+                  </button>
+                </div>
+                <div className="s">{priceError ? <span className="price-error" role="status">{priceError}</span> : priceHint}. The NIGHT number doesn&rsquo;t depend on it.</div>
+              </div>
               <Stat k="Average fee" v={`${fmt(result.avgFee, 3)} DUST`} s={`${fInt(result.txPerDay)} tx/day`} />
               <Stat k="DUST reservoir when full" v={`${fmt(result.reservoirDust)} DUST`} s={`${DUST_CAP_PER_NIGHT} DUST per NIGHT, fills in ${(TIME_TO_CAP_S / 86400).toFixed(1)} days`} />
               <Stat k="Runway if generation stopped" v={fHours(result.runwayDaysNoGeneration * 24)} s="spending the reservoir alone" />
@@ -439,10 +474,6 @@ export default function App() {
                 tone={result.noSurplus || !result.refillBeforeNextPeak ? 'warn' : undefined}
                 s={result.noSurplus ? 'generation doesn’t exceed off-peak burn' : result.refillHours > 0 ? `from off-peak generation; next peak in ${fHours(Math.max(result.peakGapHours, 0))}` : 'nothing to refill'} />
             </div>
-            {result.peakExceedsDaily && (
-              <p className="line warnline" role="status">Your peak adds up to {fInt(result.peakTxPerDay)} transactions a day, more than your daily
-              total of {fInt(result.txPerDay)}. The peak is part of the daily total: raise the daily volumes or lower the peak.</p>
-            )}
             {result.noSurplus && (
               <p className="line warnline" role="status">Generation doesn&rsquo;t exceed burn, so there&rsquo;s no surplus to refill the reservoir after a peak. Add a safety buffer above 0%.</p>
             )}
@@ -478,12 +509,15 @@ export default function App() {
               <p className="line warnline" role="status">Each UTXO runs dry during the peak. Add NIGHT, or spread it over more UTXOs.</p>
             )}
             <Why summary="Why UTXOs, not wallets">
-              <p>The wallet SDK tracks pending DUST per DUST UTXO, and every NIGHT UTXO backs exactly one DUST UTXO, so a wallet can have as
-              many transactions in flight as it has NIGHT UTXOs. Verified on stagenet with Wallet SDK 1.x (a wallet with 6 DUST coins
-              pre-proved 6 transactions); not yet re-verified on Wallet SDK 2, which mainnet requires.</p>
-              <p>Each UTXO pays fees only from its own DUST, so split the holding into equal UTXOs that each hold more than one fee. The
-              balancer spends the smallest coin first and drains tiny coins into whatever it builds, so avoid leaving crumbs. Each NIGHT UTXO
-              must be <See to="holding-night">registered</See> before it generates DUST.</p>
+              <p>Wallet SDK 2 books the DUST coin a transaction spends as soon as the transaction is built, and its transaction lifecycle
+              service keeps it booked until a block spends the coin, the transaction&rsquo;s TTL passes, or it is reverted. Each registered
+              NIGHT UTXO backs one DUST coin, so a wallet can have as many transactions in flight as it has registered NIGHT UTXOs. Measured
+              with SDK {LOCAL.walletSdk} on a local devnet ({fDate(LOCAL.measuredOn)}): {LOCAL.inflight.dustCoins} coins, {LOCAL.inflight.builtAndHeld} transactions
+              built and held at once, the next refused{LOCAL.inflight.includedInOneBlock ? ', all landing in one block' : ''}.</p>
+              <p>Coin selection starts with the smallest DUST coin and adds the next smallest until the fee is covered, so a near-empty
+              coin gets spent alongside a real one. Keep NIGHT UTXOs equal-sized and each above one fee. Each NIGHT UTXO must
+              be <See to="holding-night">registered</See> before it generates DUST.</p>
+              <p>Not yet measured: whether each cNIGHT UTXO held on Cardano gets its own DUST coin on Midnight. That needs a mainnet test.</p>
             </Why>
           </section>
         </div>
@@ -543,6 +577,31 @@ export default function App() {
           One NIGHT backs {DUST_CAP_PER_NIGHT} DUST of capacity and generates {DUST_PER_NIGHT_PER_DAY.toFixed(4)} DUST a day; an empty reservoir fills
           in {(TIME_TO_CAP_S / 86400).toFixed(1)} days ({TIME_TO_CAP_S.toLocaleString('en-US')} s). Generation stops at the cap and resumes as soon as DUST is spent,
           so <em>NIGHT held &times; {DUST_PER_NIGHT_PER_DAY.toFixed(3)} is the most DUST you can burn per day forever</em>, and a full reservoir absorbs bursts above that.
+        </p>
+
+        <h3 id="time-in-flight">Time in flight</h3>
+        <p>
+          A transaction is in flight from the moment its DUST is spent until a block includes it: build, prove, submit, wait.
+          Proving is the quick part, and it depends on the machine, not the network
+          (median of {LOCAL.prove.unshieldedTransfer.n} runs on a local devnet, {LOCAL.machine.cpu}, proof server {LOCAL.machine.proofServer}, {fDate(LOCAL.measuredOn)}):
+        </p>
+        <div className="scroll">
+          <table className="plain">
+            <thead><tr><th>Transaction</th><th className="num">Proving, median</th><th className="num">p90</th></tr></thead>
+            <tbody>
+              {PROVE_ROWS.map(([label, m]) => (
+                <tr key={label}><td>{label}</td><td className="num">{sec(m.medianMs)}</td><td className="num">{sec(m.p90Ms)}</td></tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p>
+          The rest is waiting for blocks, one every {BLOCK_TIME_S} s on mainnet.
+          {PARAMS.inflightProxy && <> The default of {PARAMS.inflightProxy.p90S} s is the p90, over {PARAMS.inflightProxy.n.toLocaleString('en-US')} contract calls in mainnet
+          blocks {PARAMS.inflightProxy.window[0].toLocaleString('en-US')}–{PARAMS.inflightProxy.window[1].toLocaleString('en-US')}, of the gap between a call&rsquo;s DUST-spend
+          timestamp and the block that included it (median {PARAMS.inflightProxy.medianS} s). The weekly refresh recomputes it.
+          It is an upper bound: the wallet dates a DUST spend at the last block it has synced, not at the moment it spends, so the gap also counts the
+          wallet&rsquo;s sync lag ({Math.floor(LOCAL.ctime.lagBehindWallClockS[0])}&ndash;{Math.ceil(LOCAL.ctime.lagBehindWallClockS[1])} s behind the wall clock in the devnet runs). Real time in flight is lower.</>}
         </p>
 
         <h3 id="holding-night">Holding NIGHT</h3>

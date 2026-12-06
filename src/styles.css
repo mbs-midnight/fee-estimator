@@ -140,3 +140,8 @@ details.how > summary::after { content: ' ▸'; color: var(--ink-3); }
 details.how[open] > summary::after { content: ' ▾'; }
 details.how h3 { margin-top: 22px; scroll-margin-top: 16px; }
 details.how p { max-width: 72ch; line-height: 1.6; }
+.price-row { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.price-row input { width: 100%; }
+.price-live { white-space: nowrap; font-size: .76rem; padding: 3px 10px; }
+.price-live:disabled { opacity: .6; cursor: progress; }
+.price-error { color: var(--warn); }

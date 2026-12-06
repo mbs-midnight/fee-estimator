@@ -103,3 +103,15 @@ test('UTXO warnings: peak coverage vs one-fee hard limit', () => {
   const tiny = budget({ ...base, rows: [{ frac: call.frac, txPerDay: 1 }], utxosPerWallet: 10000 });
   assert.equal(tiny.utxoTooSmall, true);
 });
+
+test('the NIGHT headline does not depend on the NIGHT price; only the dollar figures do', () => {
+  const call = presets.presets.find((p) => p.id === 'call_typical');
+  const base = { rows: [{ frac: call.frac, txPerDay: 1000 }], price: 10, factors: FACTORS, bufferPct: 25,
+    peakTxPerHour: 300, peakHours: 2, inflightSeconds: 30, utxosPerWallet: 10 };
+  const cheap = budget({ ...base, nightUsd: 0.001 });
+  const dear = budget({ ...base, nightUsd: 50 });
+  for (const k of ['nightRecommended', 'nightEquilibrium', 'nightForPeak', 'walletsNeeded', 'totalUtxos', 'nightPerUtxo', 'dailyBurn']) {
+    assert.equal(cheap[k], dear[k], k);
+  }
+  assert.ok(Math.abs(dear.usdRecommended / cheap.usdRecommended - 50000) < 1e-6);
+});

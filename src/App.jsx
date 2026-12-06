@@ -3,6 +3,7 @@ import presetsData from './presets.json';
 import PARAMS from './params.json';
 import { HEARTBEAT_URL, banner as bannerFor, stampText, calibrationLine } from './status.js';
 import { switchHistory, fullBlockPhrase, mainnetToday, DIM_LABEL } from './copy.js';
+import { EXAMPLE_NIGHT_USD, fetchNightUsd } from './price.js';
 import {
   budget, feeDust, feeAnatomy, priceMultiplier, blocksToMultiply, clampFactors,
   DUST_CAP_PER_NIGHT, DUST_PER_NIGHT_PER_DAY, TIME_TO_CAP_S, SPECKS_PER_DUST, BLOCK_TIME_S,
@@ -146,7 +147,27 @@ export default function App() {
   const [fullness, setFullness] = useState(75);
   const [fullMinutes, setFullMinutes] = useState(20);
   const [bufferPct, setBufferPct] = useState(25);
-  const [nightUsd, setNightUsd] = useState(0.02);
+  // NIGHT/USD: a dated example by default; live only when the user asks. Any
+  // manual edit wins, including over a fetch that is still in flight.
+  const [nightUsd, setNightUsdRaw] = useState(EXAMPLE_NIGHT_USD.usd);
+  const [priceSrc, setPriceSrc] = useState({ kind: 'example' });
+  const [priceBusy, setPriceBusy] = useState(false);
+  const [priceError, setPriceError] = useState(null);
+  const editSeq = useRef(0);
+  const setNightUsd = (v) => { editSeq.current++; setNightUsdRaw(v); setPriceSrc({ kind: 'manual' }); setPriceError(null); };
+  const useLivePrice = async () => {
+    const seq = editSeq.current;
+    setPriceBusy(true); setPriceError(null);
+    const r = await fetchNightUsd();
+    setPriceBusy(false);
+    if (editSeq.current !== seq) return; // edited meanwhile: the edit wins
+    if (r.ok) { setNightUsdRaw(Number(r.usd.toPrecision(4))); setPriceSrc({ kind: 'live', at: r.at }); }
+    else setPriceError('Couldn’t fetch the price.');
+  };
+  const priceHint = priceSrc.kind === 'live'
+    ? `CoinGecko, ${new Date(priceSrc.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`
+    : priceSrc.kind === 'manual' ? 'your value'
+    : `example price, ${new Date(EXAMPLE_NIGHT_USD.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}`;
   const [peakTxPerHour, setPeakTxPerHour] = useState(300);
   const [peakHours, setPeakHours] = useState(2);
   const [inflightSeconds, setInflightSeconds] = useState(30);
@@ -300,7 +321,15 @@ export default function App() {
             <h2>Peak load &amp; buffer</h2>
             <div className="two">
               <Field label="Safety buffer (%)" help="Extra NIGHT above the exact equilibrium."><Num value={bufferPct} onChange={setBufferPct} step={5} /></Field>
-              <Field label="NIGHT price (USD)" help="Only used for the dollar figures."><Num value={nightUsd} onChange={setNightUsd} step={0.01} /></Field>
+              <Field label="NIGHT price (USD)" hint={priceHint} help="Only used for the dollar figures; the NIGHT number doesn’t depend on it.">
+                <div className="price-row">
+                  <Num value={nightUsd} onChange={setNightUsd} step={0.001} />
+                  <button type="button" className="pill price-live" onClick={useLivePrice} disabled={priceBusy}>
+                    {priceBusy ? 'Fetching…' : 'Use live price (CoinGecko)'}
+                  </button>
+                </div>
+                {priceError && <div className="hint price-error" role="status">{priceError}</div>}
+              </Field>
               <Field label="Peak transactions per hour" help="The busiest hour you expect to sponsor."><Num value={peakTxPerHour} onChange={setPeakTxPerHour} step={50} /></Field>
               <Field label="Peak lasts (hours)"><Num value={peakHours} onChange={setPeakHours} step={0.5} /></Field>
               <Field label="Seconds per transaction in flight" hint="Prove + submit + confirm."

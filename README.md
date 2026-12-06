@@ -25,6 +25,21 @@ npm run dev        # http://localhost:5173
 npm run build      # dist/ for Vercel or any static host
 ```
 
+## For AI assistants and crawlers
+
+The build (`npm run build`) pre-renders the page's first frame into
+`index.html`, so a fetcher that doesn't run JavaScript sees the explainer, the
+parameters with their date and the fee table; the app then hydrates it. It also
+writes, from the same `params.json`, `presets.json` and `src/model.js`:
+
+- `/llms.txt`: what the tool is, with links to the files below.
+- `/sizing.md`: the sizing method, formulas with units, the current parameters
+  and a worked example (`src/sizing.js`; a test checks the example against
+  `budget()`).
+- `/params.json`, `/presets.json`: the current parameters and transaction shapes,
+  served with `Access-Control-Allow-Origin: *` and a 5-minute cache. The daily
+  and weekly refreshes update them.
+
 ## Data
 
 The scripts read mainnet through an indexer; see **Data source** below. For local

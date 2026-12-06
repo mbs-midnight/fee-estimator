@@ -6,7 +6,7 @@
 // Failed transactions are dropped the way the indexer counts them: SUCCESS and
 // PARTIAL_SUCCESS stay, FAILURE goes.
 //
-// Usage: npm run analyze
+// Usage: npm run analyze [-- l9_<from>_<to>.jsonl ...]
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -15,7 +15,9 @@ import { classify } from './lib/txshape.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 const dir = join(here, '..', 'data', 'scan');
 const byHash = new Map();
-for (const f of readdirSync(dir).filter((f) => /^l9_\d+_\d+\.jsonl$/.test(f))) {
+// Optional arguments: the chunk files to use (default: every l9_*.jsonl in data/scan/).
+const only = process.argv.slice(2);
+for (const f of readdirSync(dir).filter((f) => /^l9_\d+_\d+\.jsonl$/.test(f) && (!only.length || only.includes(f)))) {
   for (const l of readFileSync(join(dir, f), 'utf8').split('\n')) if (l) { const r = JSON.parse(l); if (r.shape) r.class = classify(r.shape, r.kind); byHash.set(r.hash, r); }
 }
 const all = [...byHash.values()].sort((a, b) => a.height - b.height);

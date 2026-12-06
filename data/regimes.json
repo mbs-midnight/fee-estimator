@@ -1,0 +1,32 @@
+{
+  "note": "Fee-factor regimes on mainnet since the ledger-9 upgrade. Seeded from data/mainnet_param_history.json by scripts/refresh/init_regimes.mjs; maintained by the daily refresh. A regime is settled when the non-dominant factors sit at cost_dimension_min_ratio x the dominant one (within 1%).",
+  "regimes": [
+    {
+      "dominant": "write",
+      "settled": false,
+      "fromHeight": 3346139,
+      "from": "2026-11-06T20:51:24.000Z",
+      "toHeight": 3368539,
+      "to": "2026-11-08T11:11:00.000Z",
+      "samples": 56
+    },
+    {
+      "dominant": "block",
+      "settled": true,
+      "fromHeight": 3368539,
+      "from": "2026-11-08T11:11:00.000Z",
+      "toHeight": 3561339,
+      "to": "2026-11-22T05:05:48.000Z",
+      "samples": 482
+    },
+    {
+      "dominant": "write",
+      "settled": true,
+      "fromHeight": 3561339,
+      "from": "2026-11-22T05:05:48.000Z",
+      "toHeight": null,
+      "to": null,
+      "samples": 493
+    }
+  ]
+}

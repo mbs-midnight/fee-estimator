@@ -149,3 +149,26 @@ export function budget({ rows, price, factors, bufferPct, nightUsd, peakTxPerHou
     usdForPeak: nightForPeak * nightUsd,
   };
 }
+
+// ---- fee regimes ------------------------------------------------------------------
+// base-crypto/src/cost_model.rs:384-400 (update_from_fullness): every factor is
+// raised to at least min_ratio x the largest, then all four are rescaled to
+// average 1. At that clamp the dominant factor is 4/(1 + 3*min_ratio) and the
+// others min_ratio times that (16/7 and 4/7 at min_ratio 0.25). More load on the
+// dominant dimension cannot push it higher; only overall_price moves.
+export const FACTOR_DIMS = ['read', 'compute', 'block', 'write'];
+
+export function clampFactors(dominant, minRatio) {
+  const top = 4 / (1 + 3 * minRatio);
+  return Object.fromEntries(FACTOR_DIMS.map((d) => [d, d === dominant ? top : top * minRatio]));
+}
+
+// Which dimension dominates a factor set, and whether it sits at the clamp
+// (every other factor within `tol` of min_ratio x the dominant one).
+export function classifyFactors(factors, minRatio, tol = 0.01) {
+  const dominant = FACTOR_DIMS.reduce((a, b) => (factors[a] >= factors[b] ? a : b));
+  const top = factors[dominant];
+  const settled = FACTOR_DIMS.filter((d) => d !== dominant)
+    .every((d) => Math.abs(factors[d] / (top * minRatio) - 1) <= tol);
+  return { dominant, settled };
+}

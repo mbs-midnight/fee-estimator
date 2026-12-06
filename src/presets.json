@@ -1,54 +1,6 @@
 {
-  "generatedAt": "2026-12-06T00:06:23.825Z",
+  "generatedAt": "2026-12-06T03:45:08.819Z",
   "ledger": "ledger 9 (9.1.0.x); decoded with @midnightntwrk/ledger-v9 1.0.2",
-  "params": {
-    "network": "mainnet",
-    "height": 3758107,
-    "timestamp": "2026-12-05T23:22:24.000Z",
-    "overallPrice": 10,
-    "minBlockPrice": 10,
-    "priceAdjustmentA": 100,
-    "costDimensionMinRatio": 0.25,
-    "costModelFactors": {
-      "validation_factor": 0.25,
-      "guaranteed_factor": 1,
-      "fallible_factor": 1
-    },
-    "liveFactors": {
-      "read": 0.5714285714285714,
-      "compute": 0.5714285714285714,
-      "block": 0.5714285714285714,
-      "write": 2.2857142857142856
-    },
-    "regime": {
-      "statement": "price at min_block_price; factors at the cost_dimension_min_ratio clamp, write dominant (since 2026-11-22)",
-      "priceAtFloor": "1031 of 1031 samples (every 400 blocks from 3346139 to 3758478); in the 41,731 scanned transactions, 5 were priced above the floor (max 10.059)",
-      "factorRegimes": [
-        {
-          "dominant": "write",
-          "fromHeight": 3346539,
-          "from": "2026-11-06T21:34Z",
-          "samples": 53,
-          "samplesExactlyAtClamp": 0
-        },
-        {
-          "dominant": "block",
-          "fromHeight": 3368539,
-          "from": "2026-11-08T11:11Z",
-          "samples": 482,
-          "samplesExactlyAtClamp": 247
-        },
-        {
-          "dominant": "write",
-          "fromHeight": 3561339,
-          "from": "2026-11-22T05:05Z",
-          "samples": 493,
-          "samplesExactlyAtClamp": 289
-        }
-      ],
-      "note": "The clamp pins every factor except the dominant one at cost_dimension_min_ratio (0.25) of the dominant, then all four are normalized to average 1: 4/7 and 16/7. Which dimension dominates has changed once since the upgrade."
-    }
-  },
   "dims": [
     "read_time",
     "compute_time",
@@ -63,44 +15,7 @@
     "bytes_written": 50000,
     "bytes_churned": 50000000
   },
-  "feeFactors": {
-    "read": 0.5714285714285714,
-    "compute": 0.5714285714285714,
-    "block": 0.5714285714285714,
-    "write": 2.2857142857142856
-  },
-  "feeRegimes": [
-    {
-      "id": "write",
-      "label": "Write-dominant",
-      "from": "2026-11-22",
-      "to": null,
-      "fromHeight": 3561339,
-      "dominant": "write",
-      "factors": {
-        "read": 0.5714285714285714,
-        "compute": 0.5714285714285714,
-        "block": 0.5714285714285714,
-        "write": 2.2857142857142856
-      },
-      "current": true
-    },
-    {
-      "id": "block",
-      "label": "Block-usage-dominant",
-      "from": "2026-11-08",
-      "to": "2026-11-22",
-      "fromHeight": 3368539,
-      "dominant": "block",
-      "factors": {
-        "read": 0.5714285714285714,
-        "compute": 0.5714285714285714,
-        "block": 2.2857142857142856,
-        "write": 0.5714285714285714
-      },
-      "current": false
-    }
-  ],
+  "minFamily": 50,
   "counts": {
     "mainnet": 41731,
     "range": [
@@ -132,6 +47,7 @@
         "bytesWritten": 500,
         "kind": "transfer",
         "class": "transfer_guaranteed",
+        "familySize": null,
         "feeSpeck": "260861485714286",
         "exactFeeSpeck": "260861485714286",
         "price": 10,
@@ -164,6 +80,7 @@
         "kind": "ContractCall",
         "class": "call",
         "family": "qed5389e153af9297a27d5794586785",
+        "familySize": 4121,
         "feeSpeck": "202927085714286",
         "exactFeeSpeck": "202927085714286",
         "price": 10,
@@ -196,6 +113,7 @@
         "kind": "ContractCall",
         "class": "call",
         "family": "leave",
+        "familySize": 367,
         "feeSpeck": "268784457142858",
         "exactFeeSpeck": "268784457142858",
         "price": 10,
@@ -228,6 +146,7 @@
         "kind": "ContractCall",
         "class": "call",
         "family": "mintShadow",
+        "familySize": 72,
         "feeSpeck": "3492004114285715",
         "exactFeeSpeck": "3492004114285715",
         "price": 10,
@@ -260,6 +179,7 @@
         "kind": "ContractCall,ContractCall",
         "class": "call+c2c+event",
         "family": "submitNative+signBidirectional",
+        "familySize": 30,
         "feeSpeck": "81624000000001",
         "exactFeeSpeck": "81624000000001",
         "price": 10,
@@ -292,6 +212,7 @@
         "kind": "ContractCall",
         "class": "call+event",
         "family": "respondBidirectional",
+        "familySize": 30,
         "feeSpeck": "212815192535538",
         "exactFeeSpeck": "212815192535538",
         "price": 10,
@@ -323,6 +244,7 @@
         "bytesWritten": 1024,
         "kind": "transfer",
         "class": "shielded",
+        "familySize": null,
         "feeSpeck": "670381485714286",
         "exactFeeSpeck": "670381485714286",
         "price": 10,
@@ -354,6 +276,7 @@
         "bytesWritten": 23077,
         "kind": "ContractDeploy",
         "class": "deploy",
+        "familySize": null,
         "feeSpeck": "10691357485714286",
         "exactFeeSpeck": "10691357485714286",
         "price": 10,

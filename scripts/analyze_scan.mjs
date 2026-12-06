@@ -1,4 +1,4 @@
-// analyze_scan.mjs -- merge data/scan/l9_*.jsonl into data/shapes_mainnet_l9.jsonl
+// analyze_scan.mjs -- merge data/scan/l9_*.jsonl into data/scan/shapes_mainnet_l9.jsonl (git-ignored)
 // and report: transaction counts by class, failures dropped, the two fee
 // comparisons (modeled vs exact, exact vs charged), and the fallible-segment
 // netting check behind the 9.1.0.1 per-segment write pricing.
@@ -6,7 +6,7 @@
 // Failed transactions are dropped the way the indexer counts them: SUCCESS and
 // PARTIAL_SUCCESS stay, FAILURE goes.
 //
-// Usage: node scripts/analyze_scan.mjs [--json]
+// Usage: npm run analyze
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -29,7 +29,10 @@ const slim = (r) => r.error ? { height: r.height, hash: r.hash, kind: r.kind, by
   unshieldedInputs: r.shape.unshieldedInputs, unshieldedOutputs: r.shape.unshieldedOutputs, dustSpends: r.shape.dustSpends,
   transcriptNet: r.netting.perSegment,
 });
-writeFileSync(join(here, '..', 'data', 'shapes_mainnet_l9.jsonl'), all.map((r) => JSON.stringify(slim(r))).join('\n') + '\n');
+// The merged scan is large (~24 MB) and stays git-ignored in data/scan/; the
+// committed record is data/mainnet_l9_summary.json plus the rows the presets
+// cite (data/mainnet_l9_cited.jsonl, written by derive_presets.mjs).
+writeFileSync(join(dir, 'shapes_mainnet_l9.jsonl'), all.map((r) => JSON.stringify(slim(r))).join('\n') + '\n');
 
 const heights = all.map((r) => r.height);
 const errors = all.filter((r) => r.error);
@@ -88,4 +91,5 @@ const report = {
   step2: { fallibleWriteAndDelete: fallibleWD.length, perSegmentDiffersFromPooled: nettingDiffers.length, examples: step2.slice(0, 5) },
   errorSamples: errors.slice(0, 5).map((r) => ({ height: r.height, kind: r.kind, error: r.error })),
 };
+writeFileSync(join(here, '..', 'data', 'mainnet_l9_summary.json'), JSON.stringify({ generatedAt: new Date().toISOString(), ...report }, null, 2) + '\n');
 console.log(JSON.stringify(report, null, 2));

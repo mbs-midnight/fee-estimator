@@ -190,11 +190,12 @@ only if the network starts filling a different resource.
 - **Concurrency is UTXO count, not wallet count.** Wallet SDK 2 books the DUST
   coin a transaction spends from the moment it's built (its transaction
   lifecycle service tracks it) until a block spends it, its TTL passes or it's
-  reverted. Each registered NIGHT UTXO backs one DUST coin, so a wallet can have
-  as many transactions in flight as it has registered NIGHT UTXOs. Measured
-  with SDK 2.0.1 on a local devnet (`data/local_measurements.md`). Whether each
-  cNIGHT UTXO on Cardano gets its own DUST coin on mainnet is documented but not
-  yet measured (`data/mainnet_test_plan.md`).
+  reverted, so a wallet can have as many transactions in flight as it has DUST
+  coins. One DUST coin per NIGHT UTXO, and per cNIGHT UTXO on Cardano, comes
+  from the Midnight docs ([Manage DUST](https://docs.midnight.network/guides/manage-dust#dust-from-night-held-on-cardano)),
+  not from a measurement. The in-flight mechanics were measured with SDK 2.0.1
+  on a local devnet with native NIGHT (`data/local_measurements.md`), not yet on
+  mainnet with cNIGHT (`data/mainnet_test_plan.md`).
 
 ## Holding NIGHT for DUST
 

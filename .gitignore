@@ -4,3 +4,7 @@ dist
 .env.mainnet
 data/scan/
 .env.preprod
+scripts/devnet/node_modules/
+scripts/devnet/.state/
+scripts/devnet/out/
+scripts/devnet/contract/managed/

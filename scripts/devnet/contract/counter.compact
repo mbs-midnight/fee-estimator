@@ -1,0 +1,11 @@
+// A minimal counter: one public ledger cell and one circuit. Used only to time
+// a contract call's proof on the local devnet.
+pragma language_version >= 0.20;
+
+import CompactStandardLibrary;
+
+export ledger round: Counter;
+
+export circuit increment(): [] {
+  round.increment(1);
+}

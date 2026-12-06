@@ -214,16 +214,16 @@
       "group": "contract",
       "source": {
         "net": "mainnet",
-        "height": 3744866,
-        "hash": "5293536c51ae6d551c1b9eeafb3055baba90653756dfd7ccef7bb8e1a11e5aa1",
-        "bytes": 14902,
-        "bytesWritten": 7431,
+        "height": 3759189,
+        "hash": "02980fd9500fecc17d82c68d447da15416e4179fc62a2c6782a838abf90c1fcb",
+        "bytes": 13581,
+        "bytesWritten": 5792,
         "kind": "ContractCall",
-        "class": "call",
-        "family": "mintShadow",
-        "familySize": 72,
-        "feeSpeck": "3492004114285715",
-        "exactFeeSpeck": "3492004114285715",
+        "class": "call+fallible",
+        "family": "mintShadow(F)",
+        "familySize": 90,
+        "feeSpeck": "2734560228571429",
+        "exactFeeSpeck": "2734560228571429",
         "price": 10,
         "factors": {
           "read": 0.5714285714285714,
@@ -231,26 +231,26 @@
           "block": 0.5714285714285714,
           "write": 2.2857142857142856
         },
-        "time": "2026-12-05T01:18:18.000Z"
+        "time": "2026-12-06T01:10:36.000Z"
       },
       "frac": {
-        "read_time": 0.0065705,
-        "compute_time": 0.0119536479245,
-        "block_usage": 0.014834,
-        "bytes_written": 0.14862,
-        "bytes_churned": 0.00044668
+        "read_time": 0.0066725,
+        "compute_time": 0.012072402006,
+        "block_usage": 0.013513,
+        "bytes_written": 0.11584,
+        "bytes_churned": 0.00041876
       },
-      "note": "Median of the call family that writes the most state (entry point mintShadow, 72 calls). Writes, not the proof, set its fee.",
+      "note": "Median-fee transaction of 90 in its family (mintShadow) in blocks 3,754,959–3,760,958.",
       "familyKey": "call:02c6c841af1e3e08eb4d0c1825c33149ba14e68b4d3b0e25eaab6f6a80a92993/mintShadow",
       "familyLabel": "mintShadow",
       "status": {
         "state": "measured",
-        "updatedAt": "2026-12-06T03:45:08.819Z",
+        "updatedAt": "2026-12-06T04:14:33.280Z",
         "window": [
-          3740181,
-          3758180
+          3754959,
+          3760958
         ],
-        "familyCount": null
+        "familyCount": 90
       },
       "refresh": {
         "minCount": 50,
@@ -474,13 +474,14 @@
       "familyKey": "deploy",
       "familyLabel": "contract deployment",
       "status": {
-        "state": "measured",
+        "state": "carried",
         "updatedAt": "2026-12-06T03:45:08.819Z",
         "window": [
           3740181,
           3758180
         ],
-        "familyCount": null
+        "familyCount": null,
+        "carriedSince": "2026-12-06T04:14:33.280Z"
       },
       "refresh": {
         "minCount": 5,

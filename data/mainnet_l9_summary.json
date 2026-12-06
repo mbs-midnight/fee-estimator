@@ -1,59 +1,105 @@
 {
-  "generatedAt": "2026-12-06T00:06:23.605Z",
+  "generatedAt": "2026-12-06T04:22:04.248Z",
   "range": {
-    "from": 3740181,
-    "to": 3758180
+    "from": 3754959,
+    "to": 3760958
   },
-  "rows": 41731,
+  "rows": 12078,
   "decodeErrors": 0,
   "status": {
-    "SUCCESS": 41731
+    "SUCCESS": 12078
   },
   "failedDropped": 0,
-  "kept": 41731,
+  "kept": 12078,
+  "keptExcludingDustOnly": 3025,
+  "byFamily": {
+    "dust_spend_only": 9053,
+    "call:877478da9182b8619368522ba87ed0815e8ecdf1567689108c037d6fa7ff8573/qed5389e153af9297a27d5794586785": 1090,
+    "call:c5f1d43669aae0427089e5a4b3e539f3d9badcde30eca5456f8771cccf225cad/registerSession": 845,
+    "call:9cec0b8eb7b8bbb7e2fd5981a081670922c734faad785a942ad2eb714b8d7b02/leave": 194,
+    "call:9cec0b8eb7b8bbb7e2fd5981a081670922c734faad785a942ad2eb714b8d7b02/sit": 194,
+    "call:c5f1d43669aae0427089e5a4b3e539f3d9badcde30eca5456f8771cccf225cad/pruneSessions": 186,
+    "call:02c6c841af1e3e08eb4d0c1825c33149ba14e68b4d3b0e25eaab6f6a80a92993/takeCoin": 121,
+    "call:02c6c841af1e3e08eb4d0c1825c33149ba14e68b4d3b0e25eaab6f6a80a92993/mintShadow": 90,
+    "call:0c3d86c59dee00665b2f7d35adc754f53e64668cbb9e662d6603c103896d82ea/set_multiple_values": 42,
+    "transfer:1in-1out:guaranteed": 40,
+    "shielded:1in-2out:fallible": 23,
+    "call:909b3502c907e83a7351318c391fb396f40d8b83f1ff956f0164f1f4aa50137c/submitNative+05d93f08c4faca911c32a047538bc4da08854773e405107eaf3daff3636f8f9b/signBidirectional": 19,
+    "call:e3e3dc48ac9a8d220c729f67d9a375608dacf6152a35cff5d02eeb60be25eb1e/respond": 19,
+    "call:e3e3dc48ac9a8d220c729f67d9a375608dacf6152a35cff5d02eeb60be25eb1e/respondBidirectional": 19,
+    "call:909b3502c907e83a7351318c391fb396f40d8b83f1ff956f0164f1f4aa50137c/completeNative": 19,
+    "call:184e2048a03aec8d4453778d3d45cab78c92f5278cd9b50b64a89e310384d8ae/leave": 18,
+    "call:39847629460066f7a572b1ae55d6c3a900cc347941e34b45c14457ba40f38611/recordStorageTemp": 16,
+    "call:184e2048a03aec8d4453778d3d45cab78c92f5278cd9b50b64a89e310384d8ae/sit": 15,
+    "call:9ef16e583fbc361ba6016b2751e6f26a5ab2bbf2f7102ea5e28dc8810696eb9c/anchor": 14,
+    "call:a5e3c87a561956f205368b9717db29cc430673e97294e7bae92bb8050d965b54/mint": 10,
+    "call:f5e54919f180b6b6c6c80ec72ee5dfeb5eb98e717af4701a9d28da29b6d7aebd/Pulse_User_CleanMerge": 8,
+    "transfer:1in-2out:guaranteed": 6,
+    "call:f5e54919f180b6b6c6c80ec72ee5dfeb5eb98e717af4701a9d28da29b6d7aebd/Pulse_AmmV2_AtomicSwapSXSY": 5,
+    "call:d9eb3a325a68eaa8ac41cf7d98282c469a39e169c8129c69b24143b883e0258d/checkpointReceipts": 3,
+    "call:00b5baa07417a4188e92a1ad9cf0916075c85a4da38e0f2f24a40a972871c3f7/addContentHash": 3,
+    "call:f5e54919f180b6b6c6c80ec72ee5dfeb5eb98e717af4701a9d28da29b6d7aebd/Pulse_AmmV2_AtomicSwapSYSX": 2,
+    "deploy": 2,
+    "transfer:2in-2out:guaranteed": 2,
+    "call:68970fe177419f2dd91da1041778d897825511a370efb6cbb9187b95ceba732a/buy_shielded": 2,
+    "call:f5e54919f180b6b6c6c80ec72ee5dfeb5eb98e717af4701a9d28da29b6d7aebd/Pulse_Batcher_CollectAmmRewardsV2": 2,
+    "call:f5e54919f180b6b6c6c80ec72ee5dfeb5eb98e717af4701a9d28da29b6d7aebd/Pulse_Batcher_CollectAmmYRewardsAsXV2": 2,
+    "call:4f92c1001b6ecd5bc5f1b642fdbff1428e8410dfc4b0f97f5b862a869909055b/launch": 1,
+    "call:68970fe177419f2dd91da1041778d897825511a370efb6cbb9187b95ceba732a/list_shielded": 1,
+    "call:68970fe177419f2dd91da1041778d897825511a370efb6cbb9187b95ceba732a/cancel": 1,
+    "call:68970fe177419f2dd91da1041778d897825511a370efb6cbb9187b95ceba732a/list": 1,
+    "call:65023744190a4fc7c8ac9a3dfbc8cfc28f63d2aaa431ceda1d88fdb9a096a6a1/process": 1,
+    "call:65023744190a4fc7c8ac9a3dfbc8cfc28f63d2aaa431ceda1d88fdb9a096a6a1/bridge": 1,
+    "call:30c424ecbfed4806d39c861ffd2063b115b9a4fc16aa137fad5bdc8b80a3c827/anchor": 1,
+    "call:847a0f18f5f5223739c2cec1d63b11f88539eb8b8071a90307c64c771a2787c2/enqueue": 1,
+    "call:847a0f18f5f5223739c2cec1d63b11f88539eb8b8071a90307c64c771a2787c2/settle1": 1,
+    "call:b9f80f012469b5b6ccb02c0aa63b8579b6cf4794af2aa02c91678d83f97cce5f/enqueue": 1,
+    "call:b9f80f012469b5b6ccb02c0aa63b8579b6cf4794af2aa02c91678d83f97cce5f/settle1": 1,
+    "call:9cec0b8eb7b8bbb7e2fd5981a081670922c734faad785a942ad2eb714b8d7b02/sit_after_leave": 1,
+    "call:517a75cf811b1d0a06412fa9d791003a5435dd2c19200f5984d372ff41cc5de7/anchor": 1,
+    "call:7a5b6fa14ad768a13587dbe67e0a894cc06c449d817e724b3bc839ea4f982d96/take_back+7a5b6fa14ad768a13587dbe67e0a894cc06c449d817e724b3bc839ea4f982d96/take_back+7a5b6fa14ad768a13587dbe67e0a894cc06c449d817e724b3bc839ea4f982d96/take_back+7a5b6fa14ad768a13587dbe67e0a894cc06c449d817e724b3bc839ea4f982d96/take_back+7a5b6fa14ad768a13587dbe67e0a894cc06c449d817e724b3bc839ea4f982d96/take_back": 1
+  },
   "byIndexerKind": {
-    "transfer": 32140,
-    "ContractCall": 9525,
-    "ContractCall,ContractCall": 32,
-    "ContractUpdate": 23,
-    "ContractDeploy": 10,
+    "transfer": 9124,
+    "ContractCall": 2932,
+    "ContractCall,ContractCall": 19,
+    "ContractDeploy": 2,
     "ContractCall,ContractCall,ContractCall,ContractCall,ContractCall": 1
   },
   "byClass": {
-    "dust_spend_only": 31779,
-    "call": 7278,
-    "call+fallible": 2190,
-    "transfer_guaranteed": 208,
-    "shielded": 153,
-    "call+event": 60,
-    "call+c2c+event": 30,
-    "maintenance": 23,
-    "deploy": 10
+    "dust_spend_only": 9053,
+    "call": 2160,
+    "call+fallible": 735,
+    "transfer_guaranteed": 48,
+    "call+event": 38,
+    "shielded": 23,
+    "call+c2c+event": 19,
+    "deploy": 2
   },
   "fees": {
     "modelVsExact": {
-      "n": 41731,
+      "n": 12078,
       "max": 1.7541523789077473e-14,
       "p99": 7.993605777301127e-15,
       "p50": 7.993605777301127e-15
     },
     "modelVsExactAbsSpeck": {
-      "n": 41731,
-      "max": 2,
+      "n": 12078,
+      "max": 4,
       "p99": 1,
       "p50": 1
     },
     "exactVsCharged": {
-      "n": 41731,
-      "max": 0.00026477630234933436,
-      "p99": 0.00016347414927686543,
+      "n": 12078,
+      "max": 0.00027211312808073096,
+      "p99": 0.00016278765365873582,
       "p50": 0
     },
-    "exactEqualsCharged": "40866/41731",
+    "exactEqualsCharged": "11745/12078",
     "worstModelVsExact": [
       {
-        "height": 3742235,
-        "hash": "1365f44f5707eb90",
+        "height": 3760520,
+        "hash": "4ba96ff33f78fe4d",
         "class": "call",
         "fee": "56892800000001",
         "exactFee": "56892800000001",
@@ -68,38 +114,46 @@
         "modelFee": "59288689321476"
       },
       {
-        "height": 3740211,
-        "hash": "e0755bb17a94960d",
+        "height": 3755769,
+        "hash": "c9c275a0ecd12041",
         "class": "call+c2c+event",
         "fee": "81624000000001",
         "exactFee": "81624000000001",
         "modelFee": "81624000000000"
       },
       {
-        "height": 3746872,
-        "hash": "55a5c1f7ac87f0c0",
+        "height": 3756071,
+        "hash": "f14f057e11811dae",
         "class": "call+c2c+event",
         "fee": "81624000000001",
         "exactFee": "81624000000001",
         "modelFee": "81624000000000"
       },
       {
-        "height": 3747170,
-        "hash": "01233fc49ae117eb",
+        "height": 3756373,
+        "hash": "96fce4719172c224",
         "class": "call+c2c+event",
-        "fee": "81664000000001",
-        "exactFee": "81664000000001",
-        "modelFee": "81664000000000"
+        "fee": "81654114380398",
+        "exactFee": "81654114380398",
+        "modelFee": "81654114380397"
       }
     ],
     "worstExactVsCharged": [
       {
-        "height": 3749558,
-        "hash": "bf308fd6010beb28",
+        "height": 3758209,
+        "hash": "ff4241419d5c5e6b",
         "class": "call+fallible",
-        "fee": "229304077348572",
-        "exactFee": "229364791634286",
-        "modelFee": "229364791634286"
+        "fee": "223620933948304",
+        "exactFee": "223681784140145",
+        "modelFee": "223681784140145"
+      },
+      {
+        "height": 3760574,
+        "hash": "a96b9c8540678cd9",
+        "class": "call+fallible",
+        "fee": "223782342662858",
+        "exactFee": "223843056948572",
+        "modelFee": "223843056948571"
       },
       {
         "height": 3757899,
@@ -110,62 +164,92 @@
         "modelFee": "232519601994287"
       },
       {
-        "height": 3754570,
-        "hash": "295b9b9ebeb2a5b3",
+        "height": 3757661,
+        "hash": "8d7e5a4885381aa7",
         "class": "call+fallible",
-        "fee": "237171891212927",
-        "exactFee": "237232597835324",
-        "modelFee": "237232597835324"
+        "fee": "244739197485250",
+        "exactFee": "244800006765134",
+        "modelFee": "244800006765134"
       },
       {
-        "height": 3740189,
-        "hash": "6da38fded7560956",
+        "height": 3756881,
+        "hash": "e7b140c5e3cf51f0",
         "class": "call+fallible",
-        "fee": "237201830671429",
-        "exactFee": "237262544957143",
-        "modelFee": "237262544957143"
-      },
-      {
-        "height": 3740693,
-        "hash": "09225dc11eba7676",
-        "class": "call+fallible",
-        "fee": "240990619533043",
-        "exactFee": "241051325539751",
-        "modelFee": "241051325539751"
+        "fee": "244773130006330",
+        "exactFee": "244833845235846",
+        "modelFee": "244833845235846"
       }
     ]
   },
   "prices": {
     "overall": {
-      "n": 41731,
-      "max": 10.059370767157468,
+      "n": 12078,
+      "max": 10.051634409885187,
       "p99": 10,
       "p50": 10
     },
     "writeOverRead": {
-      "n": 41731,
+      "n": 12078,
       "max": 4,
       "p99": 4,
       "p50": 4
     },
     "blockOverRead": {
-      "n": 41731,
-      "max": 1.0371217031740247,
-      "p99": 1.014053085511989,
+      "n": 12078,
+      "max": 1.020005545272817,
+      "p99": 1.0092610226683103,
       "p50": 1
     }
   },
   "step2": {
-    "fallibleWriteAndDelete": 2187,
+    "fallibleWriteAndDelete": 735,
     "perSegmentDiffersFromPooled": 0,
     "examples": [
       {
-        "height": 3740181,
-        "hash": "badfb1132178850dc31c878802efcab265da87b384c24a974f634d54bcb72059",
+        "height": 3754965,
+        "hash": "9200f2a4924d360e5b34b3c0c4beee9b3e6cce1d5b91499093375d6fd979e9c8",
         "class": "call+fallible",
         "fallible": [
           {
-            "segment": 5363,
+            "segment": 34384,
+            "w": 4017,
+            "d": 3816
+          }
+        ],
+        "guaranteedSeg": [],
+        "perSegment": 201,
+        "pooled": 201,
+        "costBytesWritten": 553,
+        "fee": "333720685714286",
+        "exactFee": "333720685714286",
+        "modelFee": "333720685714286"
+      },
+      {
+        "height": 3754967,
+        "hash": "48d8db3a69ede6ccb9b03fd15eccbbaeda089417b3048676283dd24e789998c7",
+        "class": "call+fallible",
+        "fallible": [
+          {
+            "segment": 47076,
+            "w": 3894,
+            "d": 3699
+          }
+        ],
+        "guaranteedSeg": [],
+        "perSegment": 195,
+        "pooled": 195,
+        "costBytesWritten": 643,
+        "fee": "389808233151429",
+        "exactFee": "389868947437143",
+        "modelFee": "389868947437143"
+      },
+      {
+        "height": 3754981,
+        "hash": "7d6aab6dbf0ac3e90e2e3911f5e6248282a6efb821627db3fea029c493b3757a",
+        "class": "call+fallible",
+        "fallible": [
+          {
+            "segment": 62979,
             "w": 758,
             "d": 720
           }
@@ -179,80 +263,42 @@
         "modelFee": "244908597151429"
       },
       {
-        "height": 3740181,
-        "hash": "4db199de04734c6332922870dd92b419faf9f748c26e005fbe0dc892eafff9d7",
+        "height": 3755004,
+        "hash": "8d566e9988a1bcab326073ad264f2733ee60bb4b48b2345abcba0a3d623328c2",
         "class": "call+fallible",
         "fallible": [
           {
-            "segment": 42468,
-            "w": 5002,
-            "d": 5278
+            "segment": 20331,
+            "w": 4017,
+            "d": 3816
           }
         ],
         "guaranteedSeg": [],
-        "perSegment": 0,
-        "pooled": 0,
-        "costBytesWritten": 448,
-        "fee": "304703661628572",
-        "exactFee": "304764375914286",
-        "modelFee": "304764375914286"
+        "perSegment": 201,
+        "pooled": 201,
+        "costBytesWritten": 553,
+        "fee": "333909257142858",
+        "exactFee": "333909257142858",
+        "modelFee": "333909257142857"
       },
       {
-        "height": 3740185,
-        "hash": "b6032a8951ed29585d2fe7d2b25aca346af0092a0d55f4ec7acdac30ba96db3e",
+        "height": 3755018,
+        "hash": "5d0f67b33765f03bf64b0d0a96edb1ea8f78d4d30d88b8005f8f8fb546497a00",
         "class": "call+fallible",
         "fallible": [
           {
-            "segment": 42096,
-            "w": 758,
-            "d": 720
+            "segment": 37662,
+            "w": 6110,
+            "d": 5804
           }
         ],
         "guaranteedSeg": [],
-        "perSegment": 38,
-        "pooled": 38,
-        "costBytesWritten": 358,
-        "fee": "244848570028572",
-        "exactFee": "244909284314286",
-        "modelFee": "244909284314286"
-      },
-      {
-        "height": 3740189,
-        "hash": "6da38fded75609565cee7ee43e3d96ce543d8b3fc7243ba03db020b33ccf7b06",
-        "class": "call+fallible",
-        "fallible": [
-          {
-            "segment": 14241,
-            "w": 758,
-            "d": 720
-          }
-        ],
-        "guaranteedSeg": [],
-        "perSegment": 38,
-        "pooled": 38,
-        "costBytesWritten": 358,
-        "fee": "237201830671429",
-        "exactFee": "237262544957143",
-        "modelFee": "237262544957143"
-      },
-      {
-        "height": 3740194,
-        "hash": "7de7cb0bef9534ca373f52a83376985c22658080f50d68bbc1a297c479a20c6d",
-        "class": "call+fallible",
-        "fallible": [
-          {
-            "segment": 34646,
-            "w": 1798,
-            "d": 1708
-          }
-        ],
-        "guaranteedSeg": [],
-        "perSegment": 90,
-        "pooled": 90,
-        "costBytesWritten": 410,
-        "fee": "271835885714286",
-        "exactFee": "271835885714286",
-        "modelFee": "271835885714286"
+        "perSegment": 306,
+        "pooled": 306,
+        "costBytesWritten": 882,
+        "fee": "525822467671429",
+        "exactFee": "525883181957143",
+        "modelFee": "525883181957143"
       }
     ]
   },

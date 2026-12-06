@@ -42,6 +42,18 @@ export function apiParameters(params) {
 // peakPerHour = daily total / (3 x peakHours x max(peaksPerDay, 1)).
 export const scaledPeak = (total, peakHours, peaksPerDay) => (peakHours > 0 ? +(total / (3 * peakHours * Math.max(peaksPerDay, 1))).toPrecision(6) : 0);
 
+// The peak to use when peakPerHour wasn't given (API) or hasn't been edited
+// (page): the default if it fits the daily total, else the scaled peak, with the
+// note both show. Shared so the page and the API can't disagree.
+export function defaultPeak({ total, peakHours, peaksPerDay, defaultPerHour }) {
+  if (!(defaultPerHour * peakHours * peaksPerDay > total * (1 + 1e-9))) return { peakPerHour: defaultPerHour, note: null };
+  const scaled = scaledPeak(total, peakHours, peaksPerDay);
+  return {
+    peakPerHour: scaled,
+    note: `peakPerHour wasn't given, and the default (${defaultPerHour}/h × ${peakHours} h × ${+peaksPerDay.toPrecision(6)} a day) is more than the daily total (${+total.toPrecision(6)}), so the peak was set to a third of the day's transactions: ${scaled}/h.`,
+  };
+}
+
 // "12", "0.5" or a fraction such as "1/14".
 const parseNumber = (s) => {
   const m = /^\s*(-?\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*$/.exec(s);
@@ -80,25 +92,26 @@ export function parseQuery(query, { params, presets }) {
     else errors.push(`regime=${regime}: one of ${params.scenarios.map((s) => s.id).join(', ')}`);
   }
   const notes = [];
-  const total = inputs.tx.reduce((a, t) => a + t.perDay, 0);
-  if (query.get('peakPerHour') == null && !errors.length
-    && inputs.peakPerHour * inputs.peakHours * inputs.peaksPerDay > total * (1 + 1e-9)) {
-    const scaled = scaledPeak(total, inputs.peakHours, inputs.peaksPerDay);
-    notes.push(`peakPerHour wasn't given, and the default (${inputs.peakPerHour}/h × ${inputs.peakHours} h × ${+inputs.peaksPerDay.toPrecision(6)} a day) is more than the daily total (${+total.toPrecision(6)}), so the peak was set to a third of the day's transactions: ${scaled}/h.`);
-    inputs.peakPerHour = scaled;
+  const peakPerHourGiven = query.get('peakPerHour') != null;
+  if (!peakPerHourGiven && !errors.length) {
+    const total = inputs.tx.reduce((a, t) => a + t.perDay, 0);
+    const p = defaultPeak({ total, peakHours: inputs.peakHours, peaksPerDay: inputs.peaksPerDay, defaultPerHour: d.peakPerHour });
+    inputs.peakPerHour = p.peakPerHour;
+    if (p.note) notes.push(p.note);
   }
-  return { inputs, errors, notes };
+  return { inputs, errors, notes, peakPerHourGiven };
 }
 
-// The query string for a set of inputs, omitting values equal to the defaults.
-// tx pairs are always written unless they equal the default mix.
-export function toQuery(inputs, params) {
+// The query string for a set of inputs, omitting values equal to the defaults
+// unless listed in keep. tx pairs are always written unless they equal the
+// default mix.
+export function toQuery(inputs, params, { keep = [] } = {}) {
   const d = defaults(params), q = new URLSearchParams();
   const sameTx = JSON.stringify(inputs.tx) === JSON.stringify(d.tx);
   if (!sameTx) for (const t of inputs.tx) q.append('tx', `${t.presetId}:${+t.perDay.toPrecision(12)}`);
   for (const k of NUMERIC) {
     const v = inputs[k];
-    if (v === d[k] || (v == null && d[k] == null)) continue;
+    if (!keep.includes(k) && (v === d[k] || (v == null && d[k] == null))) continue;
     if (k === 'peakDayTx' && v == null) continue;
     q.set(k, k === 'peaksPerDay' && v > 0 && v < 1 && Number.isInteger(+(1 / v).toFixed(9)) ? `1/${+(1 / v).toFixed(9)}` : String(+v.toPrecision(12)));
   }
@@ -182,7 +195,13 @@ export function estimate(inputs, { params, presets }) {
 }
 
 // For the browser: inputs from location.search, falling back to defaults on any error.
-export function inputsFromSearch(search, ctx) {
-  const { inputs, errors } = parseQuery(new URLSearchParams(search), ctx);
-  return { inputs, errors };
+// The page's initial inputs for a URL search string (main.jsx, and the test that
+// the page agrees with the API): null when the URL has no inputs, else what the
+// API would read, plus whether peakPerHour was given. Values it can't read fall
+// back to the defaults.
+export function pageInitial(search, ctx) {
+  const query = new URLSearchParams(search);
+  if (![...query.keys()].length) return null;
+  const { inputs, peakPerHourGiven } = parseQuery(query, ctx);
+  return { ...inputs, peakPerHourGiven };
 }

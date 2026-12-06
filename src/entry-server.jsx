@@ -4,4 +4,6 @@
 import { renderToString } from 'react-dom/server';
 import App from './App.jsx';
 
-export const render = () => renderToString(<App />);
+// initial: the same object main.jsx passes for a link with inputs (pageInitial);
+// omitted for the default page.
+export const render = (initial = null) => renderToString(<App initial={initial} />);

@@ -26,6 +26,13 @@ What we already know:
   deployed and called 10 times with Midnight.js 5.0.2. Optional here, because the
   DUST-only spend answers both questions more cheaply.
 
+**Toolchain for the mainnet run.** The devnet runs above used Compact 0.36.1 and
+Midnight.js 5.0.2. Per the Dec 4 release, a contract deployed to mainnet must be compiled
+with **Compact 0.37.0** and driven with **Midnight.js 6**, so the test contract is
+recompiled and the script re-pinned before anything is funded, then re-checked on the
+devnet with the same versions. The DUST-only spend uses only the wallet SDK and is
+unaffected.
+
 ## What you'd fund
 
 | Item | Amount | Why |

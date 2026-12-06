@@ -8,7 +8,7 @@
 // carry their dates.
 //
 // Usage: node scripts/refresh/build_params.mjs
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { clampFactors, classifyFactors, FACTOR_DIMS } from '../../src/model.js';
@@ -16,7 +16,7 @@ import { clampFactors, classifyFactors, FACTOR_DIMS } from '../../src/model.js';
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (f) => JSON.parse(readFileSync(join(root, f), 'utf8'));
 
-export function buildParams(p, regimes) {
+export function buildParams(p, regimes, inflightProxy = null) {
   const minRatio = p.cost_dimension_min_ratio;
   const tip = { read: p.fee_prices.read_factor, compute: p.fee_prices.compute_factor, block: p.fee_prices.block_usage_factor, write: p.fee_prices.write_factor };
   const live = p.samples?.medianFactors ?? tip;
@@ -56,6 +56,9 @@ export function buildParams(p, regimes) {
     blockLimits: p.block_limits_ps_bytes,
     // Average block time over the last 1,000 blocks, measured from mainnet block timestamps.
     blockTimeS: p.block_time?.seconds ?? null,
+    // Mainnet p90 of DUST-spend ctime -> inclusion for contract calls (weekly scan):
+    // an upper bound on time in flight (includes the wallet's sync lag).
+    inflightProxy: inflightProxy ? { p90S: inflightProxy.p90S, medianS: inflightProxy.medianS, n: inflightProxy.n, window: inflightProxy.window } : null,
     blockTime: p.block_time ?? null,
     // DUST parameters as decoded from mainnet ledgerParameters (governance can change them).
     dust: {
@@ -71,7 +74,8 @@ export function buildParams(p, regimes) {
 }
 
 if (import.meta.url === `file://${process.argv[1]}`) {
-  const out = buildParams(read('data/mainnet_params.json'), read('data/regimes.json').regimes);
+  const proxy = existsSync(join(root, 'data/inflight_proxy.json')) ? read('data/inflight_proxy.json') : null;
+  const out = buildParams(read('data/mainnet_params.json'), read('data/regimes.json').regimes, proxy);
   writeFileSync(join(root, 'src', 'params.json'), JSON.stringify(out, null, 2) + '\n');
   console.log(`wrote src/params.json: block ${out.height}, price ${out.overallPrice}, current ${out.scenarios[0].dominant}${out.scenarios[0].settled ? '' : ' (unsettled)'}`);
 }

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-06T15:16:49.448Z",
+  "generatedAt": "2026-12-06T15:42:00.326Z",
   "network": "mainnet",
   "ledger": "ledger 9 (9.1.0.x)",
   "decoder": "@midnightntwrk/ledger-v9 1.0.2",
@@ -25,6 +25,15 @@
     "bytes_churned": 50000000
   },
   "blockTimeS": 6,
+  "inflightProxy": {
+    "p90S": 42,
+    "medianS": 36,
+    "n": 1239,
+    "window": [
+      3765549,
+      3767548
+    ]
+  },
   "blockTime": {
     "seconds": 6,
     "fromHeight": 3766537,

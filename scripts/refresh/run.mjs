@@ -34,6 +34,7 @@ const force = process.argv.includes('--force'); // rewrite the snapshot even if 
 if (!['daily', 'weekly'].includes(mode)) { console.error('usage: run.mjs daily|weekly'); process.exit(2); }
 mkdirSync(path('data/scan'), { recursive: true });
 
+const readProxy = () => (existsSync(path('data/inflight_proxy.json')) ? readJson('data/inflight_proxy.json') : null);
 const SAMPLES = 24, SAMPLE_SPACING = 600, BLOCK_TIME_SPAN = 1000;
 const SCAN_BLOCKS = Number(process.env.REFRESH_SCAN_BLOCKS || 6000); // override only for testing
 const status = { mode, ok: false, failureClass: null, detail: null, checkedAt: new Date().toISOString(), changed: false, reasons: [], requests: {} };
@@ -102,7 +103,7 @@ async function daily() {
   if (status.reasons.length) {
     writeJson('data/mainnet_params.json', fresh);
     writeJson('data/regimes.json', { ...regimesFile, regimes: reg.regimes });
-    writeJson('src/params.json', buildParams(fresh, reg.regimes));
+    writeJson('src/params.json', buildParams(fresh, reg.regimes, readProxy()));
     status.changed = true;
     status.dataAsOf = { height: tip.height, time: iso(tip.timestamp) };
   } else {
@@ -136,6 +137,20 @@ async function weekly({ tip }) {
     modelVsExactMaxSpeck: summary.fees?.modelVsExactAbsSpeck?.max, exactVsChargedP99: summary.fees?.exactVsCharged?.p99, exactVsChargedMax: summary.fees?.exactVsCharged?.max };
   const g = gate(summary);
   status.gate = g;
+
+  // The page's 'seconds in flight' default: mainnet p90 for contract calls from
+  // this window's ctime -> block gap. Rewritten (and params.json rebuilt) when it
+  // moves by 1 s or more.
+  const call = summary.ctimeGap?.call;
+  if (g.pass && call?.n >= 50) {
+    const prev = readProxy();
+    if (!prev || Math.abs(prev.p90S - call.p90S) >= 1) {
+      writeJson('data/inflight_proxy.json', { ...(prev ?? {}), p90S: call.p90S, medianS: call.medianS, n: call.n, window: [from, to], measuredAt: status.checkedAt, source: 'weekly refresh, 6,000-block window' });
+      writeJson('src/params.json', buildParams(readJson('data/mainnet_params.json'), readJson('data/regimes.json').regimes, readProxy()));
+      status.changed = true;
+      status.reasons.push(`in-flight p90 for calls ${prev?.p90S ?? 'unset'} -> ${call.p90S} s`);
+    }
+  }
   if (!g.pass) { restore(); const e = new Error(`gate failed: ${g.failures.join('; ')}`); e.failureClass = 'gate_failed'; throw e; }
 
   // Presets, family by family (scripts/refresh/lib.mjs updatePresets).

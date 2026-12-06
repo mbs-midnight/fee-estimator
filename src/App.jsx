@@ -178,7 +178,7 @@ export default function App() {
   const [peakTxPerHour, setPeakTxPerHour] = useState(300);
   const [peakHours, setPeakHours] = useState(2);
   const [peaksPerDay, setPeaksPerDay] = useState(1);
-  const [inflightSeconds, setInflightSeconds] = useState(30);
+  const [inflightSeconds, setInflightSeconds] = useState(PARAMS.inflightProxy?.p90S ?? 30);
   const [utxosPerWallet, setUtxosPerWallet] = useState(10);
   const [anatomyId, setAnatomyId] = useState('call_typical');
   const [regimeId, setRegimeId] = useState(CURRENT.id);
@@ -346,8 +346,8 @@ export default function App() {
               <Field label="Peaks per day" help="How often the peak repeats. Used to check that the reservoir refills before the next one.">
                 <Num value={peaksPerDay} onChange={setPeaksPerDay} min={0} step={1} />
               </Field>
-              <Field label="Seconds per transaction in flight" hint="Prove + submit + confirm. 30 s is an example."
-                help={`Proving is the quick part: ${sec(LOCAL.prove.unshieldedTransfer.medianMs)} for a transfer, ${sec(LOCAL.prove.contractCallCircuit.medianMs + LOCAL.prove.contractCallDustSpend.medianMs)} for a contract call, ${sec(LOCAL.prove.shieldedTransfer2Outputs.medianMs)} for a 2-output shielded transfer (median of ${LOCAL.prove.unshieldedTransfer.n} runs, ${LOCAL.machine.cpu}, proof server ${LOCAL.machine.proofServer}, ${fDate(LOCAL.measuredOn)}; proving time depends on the machine, not the network). The rest is waiting for blocks, one every ${BLOCK_TIME_S} s on mainnet.`}>
+              <Field label="Seconds per transaction in flight" hint={PARAMS.inflightProxy ? `Default ${PARAMS.inflightProxy.p90S} s: upper bound measured on mainnet: includes wallet sync lag, so real time in flight is lower.` : 'Prove + submit + confirm. 30 s is an example.'}
+                help={`Proving is the quick part: ${sec(LOCAL.prove.unshieldedTransfer.medianMs)} for a transfer, ${sec(LOCAL.prove.contractCallCircuit.medianMs + LOCAL.prove.contractCallDustSpend.medianMs)} for a contract call, ${sec(LOCAL.prove.shieldedTransfer2Outputs.medianMs)} for a 2-output shielded transfer (median of ${LOCAL.prove.unshieldedTransfer.n} runs, ${LOCAL.machine.cpu}, proof server ${LOCAL.machine.proofServer}, ${fDate(LOCAL.measuredOn)}; proving time depends on the machine, not the network). The rest is waiting for blocks, one every ${BLOCK_TIME_S} s on mainnet.${PARAMS.inflightProxy ? ` The default is the p90 for contract calls of the gap between the DUST spend's timestamp and the block that included it (median ${PARAMS.inflightProxy.medianS} s, ${PARAMS.inflightProxy.n.toLocaleString('en-US')} calls, mainnet blocks ${PARAMS.inflightProxy.window[0].toLocaleString('en-US')}–${PARAMS.inflightProxy.window[1].toLocaleString('en-US')}, refreshed weekly). The wallet dates a spend at its last synced block, so the gap includes sync lag.` : ''}`}>
                 <Num value={inflightSeconds} onChange={setInflightSeconds} step={5} />
               </Field>
               <Field label="NIGHT UTXOs per wallet" hint="One transaction in flight per UTXO."

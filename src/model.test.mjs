@@ -209,3 +209,12 @@ test('sizing: with the peak inside the daily total, the equilibrium is always en
   assert.ok(over.burstHoursCovered >= 2 * (1 - 1e-9));
   assert.equal(over.refillBeforeNextPeak, true);
 });
+
+test('in-flight default comes from the mainnet p90 for contract calls', () => {
+  const p = params.inflightProxy;
+  assert.ok(p, 'params.json carries inflightProxy');
+  assert.ok(p.p90S >= p.medianS && p.medianS > 0);
+  assert.ok(p.n >= 50);
+  const proxy = JSON.parse(readFileSync(new URL('../data/inflight_proxy.json', import.meta.url)));
+  assert.equal(p.p90S, proxy.p90S);
+});

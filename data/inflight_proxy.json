@@ -1,0 +1,12 @@
+{
+  "what": "DUST-spend ctime -> inclusion block time for contract calls on mainnet (class call): an upper bound on time in flight, since Wallet SDK 2 dates a spend at a synced block, so it includes the wallet sync lag. Excludes failed transactions and the DUST-only traffic.",
+  "p90S": 42,
+  "medianS": 36,
+  "n": 1239,
+  "window": [
+    3765549,
+    3767548
+  ],
+  "measuredAt": "2026-12-06T15:42:00.278Z",
+  "source": "2,000-block scan (seed); the weekly refresh replaces it from its 6,000-block window"
+}

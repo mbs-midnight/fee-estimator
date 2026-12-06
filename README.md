@@ -10,13 +10,12 @@ ledger-9 mainnet.
 > dominant since 22 November 2026. Governance can change any of these
 > parameters. `data/mainnet_params.json` has the full dump.
 
-Predecessors: `../night-estimator` (v1 at night-estimator.vercel.app, superseded),
-`../fee-estimator` (Compact fee benchmarks) and `../fee-estimator-2` (indexer
-probe, fleet monitor, capacity planner).
+Predecessors: v1 (night-estimator.vercel.app, superseded), and the September
+Compact benchmarks and indexer probe.
 
 ## What changed from v1
 
-| | v1 (night-estimator) | v3 (this) |
+| | v1 (night-estimator.vercel.app) | v3 (this) |
 |---|---|---|
 | Fee model | two tiers, 0.30 / ~0.67 DUST, +0.004 per write | the ledger's own formula on measured five-dimension costs |
 | Calibration | 5 explorer readings, preprod | 41,731 ledger-9 mainnet transactions costed with `Transaction.cost(params)` and compared with the fee each was charged |

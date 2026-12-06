@@ -93,11 +93,12 @@ test('UTXO warnings: peak coverage vs one-fee hard limit', () => {
   assert.equal(d.utxoTooSmall, false);
   assert.ok(Math.abs(d.utxoPeakSpend - 2 * (300 / d.totalUtxos) * d.avgFee) < 1e-9);
 
-  // A long, heavy peak spread over few UTXOs drains them: at risk, but each
-  // reservoir still holds more than one fee.
-  const long = budget({ ...base, peakTxPerHour: 3000, peakHours: 48, inflightSeconds: 1, utxosPerWallet: 1 });
-  assert.equal(long.utxoPeakAtRisk, true);
-  assert.equal(long.utxoTooSmall, false);
+  // With the headline sized to cover the peak, each UTXO (an equal share of
+  // the reservoir and of the peak) lasts the peak too, even for a heavy peak
+  // spread over few UTXOs.
+  const heavyPeak = budget({ ...base, rows: [{ frac: call.frac, txPerDay: 20000 }], peakTxPerHour: 3000, peakHours: 4, inflightSeconds: 1, utxosPerWallet: 1 });
+  assert.equal(heavyPeak.utxoPeakAtRisk, false);
+  assert.equal(heavyPeak.utxoTooSmall, false);
 
   // Hard limit: so many UTXOs that each reservoir is below one fee.
   const tiny = budget({ ...base, rows: [{ frac: call.frac, txPerDay: 1 }], utxosPerWallet: 10000 });
@@ -114,4 +115,85 @@ test('the NIGHT headline does not depend on the NIGHT price; only the dollar fig
     assert.equal(cheap[k], dear[k], k);
   }
   assert.ok(Math.abs(dear.usdRecommended / cheap.usdRecommended - 50000) < 1e-6);
+});
+
+test('UTXO too small: judged against the largest fee in the mix, not the average', () => {
+  const light = presets.presets.find((p) => p.id === 'call_light');
+  const heavy = presets.presets.find((p) => p.id === 'call_heavy_state');
+  const common = { price: 10, factors: FACTORS, bufferPct: 25, nightUsd: 0.04, peakTxPerHour: 30, peakHours: 1, inflightSeconds: 30 };
+  // Size the UTXOs so each holds about 2 DUST when full.
+  const sized = (rows) => {
+    const probe = budget({ ...common, rows, utxosPerWallet: 1 });
+    return budget({ ...common, rows, utxosPerWallet: Math.floor(probe.reservoirDust / 2) });
+  };
+  const mixed = sized([{ frac: light.frac, txPerDay: 1000 }, { frac: heavy.frac, txPerDay: 10 }]);
+  assert.ok(mixed.utxoReservoirDust >= 2 && mixed.utxoReservoirDust < 2.1);
+  assert.ok(mixed.avgFee < 1, 'the average fee alone would pass');
+  assert.ok(mixed.maxFee > 3, 'heavy-state call costs ~3.5 DUST');
+  assert.equal(mixed.utxoTooSmall, true);
+  const allLight = sized([{ frac: light.frac, txPerDay: 1000 }]);
+  assert.ok(allLight.utxoReservoirDust >= 2);
+  assert.equal(allLight.utxoTooSmall, false);
+  // A row with no transactions doesn't count.
+  const idle = sized([{ frac: light.frac, txPerDay: 1000 }, { frac: heavy.frac, txPerDay: 0 }]);
+  assert.equal(idle.maxFee, allLight.maxFee);
+  assert.equal(idle.utxoTooSmall, false);
+});
+
+test('peaks are part of the daily total: off-peak burn and refill follow from it', () => {
+  const call = presets.presets.find((p) => p.id === 'call_typical');
+  const base = { rows: [{ frac: call.frac, txPerDay: 1000 }], price: 10, factors: FACTORS, bufferPct: 0, nightUsd: 0.04,
+    peakTxPerHour: 300, peakHours: 2, inflightSeconds: 30, utxosPerWallet: 10, peaksPerDay: 1 };
+  const b = budget(base);
+  assert.equal(b.peakTxPerDay, 600);
+  assert.ok(Math.abs(b.offPeakBurnPerHour - (b.dailyBurn - 300 * b.avgFee * 2) / 22) < 1e-12);
+  // One peak a day at the equilibrium: what the peak drains, the off-peak
+  // surplus refills exactly by the next peak.
+  assert.equal(b.sizedBy, 'daily burn');
+  assert.ok(Math.abs(b.refillHours - b.peakGapHours) < 1e-6);
+  assert.equal(b.refillBeforeNextPeak, true);
+  assert.equal(b.peakExceedsDaily, false);
+  assert.equal(budget({ ...base, peakTxPerHour: 600 }).peakExceedsDaily, true, '1,200 peak tx in a 1,000 tx day');
+});
+
+test('the recommended NIGHT never triggers its own refill or reservoir warnings', () => {
+  const light = presets.presets.find((p) => p.id === 'call_light');
+  const heavy = presets.presets.find((p) => p.id === 'call_heavy_state');
+  let checked = 0;
+  for (const daily of [100, 1000, 20000]) for (const peaksPerDay of [1, 2, 4, 6, 8, 12]) for (const peakHours of [0.5, 1, 2, 3])
+    for (const share of [0.2, 0.5, 0.9]) for (const bufferPct of [0, 25]) {
+      if (peakHours * peaksPerDay >= 24) continue;
+      const peakTxPerHour = daily * share / (peakHours * peaksPerDay);
+      const b = budget({ rows: [{ frac: light.frac, txPerDay: daily * 0.9 }, { frac: heavy.frac, txPerDay: daily * 0.1 }], price: 10, factors: FACTORS,
+        bufferPct, nightUsd: 0.04, peakTxPerHour, peakHours, peaksPerDay, inflightSeconds: 30, utxosPerWallet: 10 });
+      const tag = JSON.stringify({ daily, peaksPerDay, peakHours, share, bufferPct, sizedBy: b.sizedBy });
+      assert.equal(b.refillBeforeNextPeak, true, `refill warning: ${tag}`);
+      assert.ok(b.burstHoursCovered >= peakHours * (1 - 1e-9), `reservoir runs out: ${tag}`);
+      assert.equal(b.noSurplus, false, tag);
+      assert.equal(b.utxoPeakAtRisk, false, tag);
+      assert.ok(b.nightRecommended >= b.nightForBurn * (1 - 1e-12));
+      checked++;
+    }
+  assert.ok(checked > 300);
+});
+
+test('sizing: with the peak inside the daily total, the equilibrium is always enough', () => {
+  const call = presets.presets.find((p) => p.id === 'call_typical');
+  const base = { rows: [{ frac: call.frac, txPerDay: 1000 }], price: 10, factors: FACTORS, bufferPct: 0, nightUsd: 0.04, inflightSeconds: 30, utxosPerWallet: 10 };
+  // 6 peaks of 2 h carrying 90% of the day: the refill constraint equals the equilibrium.
+  const six = budget({ ...base, peakTxPerHour: 900 / 12, peakHours: 2, peaksPerDay: 6 });
+  assert.ok(Math.abs(six.nightForRefill / six.nightEquilibrium - 1) < 1e-9);
+  assert.ok(six.nightForReservoir < six.nightEquilibrium, 'a full reservoir is ~7 days of generation');
+  assert.equal(six.sizedBy, 'daily burn');
+  assert.ok(Math.abs(six.refillHours - six.peakGapHours) < 1e-6, 'refills exactly in the gap at the equilibrium');
+  // Everything in one 1-hour peak: still the equilibrium.
+  const one = budget({ ...base, peakTxPerHour: 1000, peakHours: 1, peaksPerDay: 1 });
+  assert.equal(one.sizedBy, 'daily burn');
+  // Inconsistent input (peak volume above the daily total) is flagged, and then
+  // the peak can size the holding.
+  const over = budget({ ...base, peakTxPerHour: 20000, peakHours: 2, peaksPerDay: 1 });
+  assert.equal(over.peakExceedsDaily, true);
+  assert.notEqual(over.sizedBy, 'daily burn');
+  assert.ok(over.burstHoursCovered >= 2 * (1 - 1e-9));
+  assert.equal(over.refillBeforeNextPeak, true);
 });

@@ -138,6 +138,8 @@ jobs:
           cp /tmp/last_checked.json .
           [ -f /tmp/preset_state.json ] && cp /tmp/preset_state.json .
           printf 'Heartbeat for the estimator data refresh. Written by .github/workflows/refresh.yml; read by the page.\n' > README.md
+          # Data branch, no package.json: keep Vercel from trying to build it on every push.
+          printf '{"git":{"deploymentEnabled":false}}\n' > vercel.json
           git add -A && git commit -q -m "heartbeat $(date -u +%FT%TZ)"
           git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" "HEAD:$HEARTBEAT_BRANCH"
 

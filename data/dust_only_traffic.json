@@ -1,0 +1,20 @@
+{
+  "what": "Mainnet transactions whose only content is one intent with one DUST spend (no calls, offers or registrations). Read-only probe; no attempt to link spends to wallets.",
+  "method": "scripts/dust_only_probe.mjs: one 8-block batch every 2,000 blocks from the ledger-9 boundary (3,346,139) to 3,758,559 (1,656 blocks, 1,173 such transactions, 208 requests), plus the 18,000-block scan (3,740,181-3,758,180).",
+  "firstSeen": "first sampled at block 3,552,145 (2026-11-21 12:29 UTC); none in any sample before it. Sampling is every ~3.3 h, so the start is between ~09:00 and 12:29 UTC on 2026-11-21.",
+  "rate": "ramped from 0.1/block (Nov 21) to ~2/block (Dec 1 onward). Over blocks 3,740,181-3,758,180: 0 in 4,377 blocks, 1 in 285, 2 in 9,193, 3 in 3,499, 4 in 623, 5+ in 23. 31,779 transactions, 76% of all regular transactions in that window.",
+  "fingerprint": {
+    "intents": "always exactly 1, always segment 1",
+    "dustSpends": "always exactly 1",
+    "bytes": "3,283-3,285",
+    "fee": "~0.125 DUST each (bytes_written 224, bytes_churned 9,288, block_usage ~3,217)",
+    "vFeeOverFee": "1.0940139 = max_price_adjustment^2, i.e. Transaction.feesWithMargin(params, 2), in 1,159 of 1,173",
+    "ttlMinusCtimeS": "78-83 s",
+    "blockMinusCtimeS": "mostly 20-30 s",
+    "result": "all SUCCESS",
+    "nullifiers": "1,173 distinct, none repeated (nullifiers are one-time by construction; spend-to-spend linkage is not observable without the owner's key, and was not attempted)"
+  },
+  "assessment": "Consistent with a single source, or many copies of one program: every sampled transaction has the same structure, the same non-default fee margin (2 blocks; the wallet SDK examples use 5) and the same ~80 s TTL (the facade default is 1 h). The steady 2-3 per block looks scheduled, not user-driven.",
+  "ours": "Not from this workspace as far as code shows: load-test pins Wallet SDK 1.1.0 (cannot transact on ledger 9) and targets preview/preprod; no other tool in the workspace is configured to submit to public mainnet.",
+  "regimeFlip": "The factor regime flipped from block-dominant to write-dominant at ~2026-11-22 05:05 UTC (+/- 400 blocks), about 17 h after this traffic first appears. Each transaction uses 0.45% of the block write limit and 0.32% of the block size limit, and over the same days the other traffic fell from ~6 to ~1 transaction per block. Plausibly a contributor; not established."
+}

@@ -17,7 +17,8 @@ export const FLOOR_PRICE_LEDGER8 = 5.421010862427522e-18; // MIN_COST, where mai
 
 export const DUST_CAP_PER_NIGHT = NIGHT_DUST_RATIO * STARS_PER_NIGHT / SPECKS_PER_DUST; // 5
 export const DUST_PER_NIGHT_PER_DAY = GENERATION_DECAY_RATE * STARS_PER_NIGHT * 86400 / SPECKS_PER_DUST; // 0.7142688
-export const TIME_TO_CAP_S = NIGHT_DUST_RATIO / GENERATION_DECAY_RATE; // 604,814 s ~= 7.0 days
+// ledger/src/dust.rs:978 DustParameters::time_to_cap: night_dust_ratio.div_ceil(generation_decay_rate)
+export const TIME_TO_CAP_S = Math.ceil(NIGHT_DUST_RATIO / GENERATION_DECAY_RATE); // 604,815 s ~= 7.0 days
 export const BLOCKS_PER_DAY = 86400 / BLOCK_TIME_S;
 
 // ---- fee -------------------------------------------------------------------------

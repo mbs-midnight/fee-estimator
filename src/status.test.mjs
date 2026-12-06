@@ -33,3 +33,46 @@ test('gate_failed or unclassified: banner only after the stale window', () => {
   assert.equal(banner(old, params, now).kind, 'stale');
   assert.equal(STALE_DAYS, 3);
 });
+
+import { stampText, calibrationLine } from './status.js';
+
+test('stamp: no heartbeat falls back to the build stamp without comment; separators always spaced', () => {
+  const none = stampText(null, params, 'price at min_block_price', now);
+  assert.equal(none, 'Ledger 9 · data as of 5 Dec 2026 · block 3,758,107 · refreshed daily · price at min_block_price');
+  assert.doesNotMatch(none, /unavailable|checking/);
+  const withHb = stampText(hb({}), params, 'price at min_block_price', now);
+  assert.match(withHb, /data as of 10 Dec 2026 · block 3,790,000 · refreshed daily · last checked 7 h ago · price/);
+  assert.doesNotMatch(withHb, /\S·|·\S/, 'every · has a space on both sides');
+});
+
+test('calibration line: from presets.json, latest refresh and its window', () => {
+  const P = { generatedAt: '2026-12-06T00:00:00Z', counts: { range: [3740181, 3758180] }, presets: [
+    { source: { net: 'mainnet' }, status: { state: 'measured', updatedAt: '2026-12-06T00:00:00Z', window: [3740181, 3758180] } },
+    { source: { net: 'mainnet' }, status: { state: 'measured', updatedAt: '2026-12-14T05:17:00Z', window: [3800000, 3805999] } },
+    { source: { net: 'mainnet' }, status: { state: 'carried', updatedAt: '2026-12-06T00:00:00Z' } },
+    { source: { net: 'preprod' }, status: {} },
+  ] };
+  assert.equal(calibrationLine(P), 'Fees modeled from 3 measured mainnet transaction shapes, last refreshed 14 Dec 2026 (blocks 3,800,000–3,805,999); each checked against the fee mainnet charged.');
+  assert.doesNotMatch(calibrationLine(P), /carried/);
+});
+
+import { UNCONFIRMED_DAYS } from './status.js';
+
+test('backstop: no heartbeat + build stamp older than 30 days shows the soft banner', () => {
+  const later = Date.parse(params.timestamp) + (UNCONFIRMED_DAYS + 1) * 86400000;
+  const b = banner(null, params, later);
+  assert.equal(b.kind, 'unconfirmed');
+  assert.equal(b.text, 'Couldn’t confirm these figures are current. Parameters were last updated 5 Dec 2026.');
+});
+
+test('backstop: no heartbeat + recent build stamp shows nothing; still loading shows nothing', () => {
+  assert.equal(banner(null, params, Date.parse(params.timestamp) + (UNCONFIRMED_DAYS - 1) * 86400000), null);
+  assert.equal(banner(undefined, params, Date.parse(params.timestamp) + 90 * 86400000), null, 'loading is not a failed fetch');
+});
+
+test('backstop: a loaded heartbeat never triggers it, whatever its contents', () => {
+  const later = Date.parse(params.timestamp) + 90 * 86400000;
+  assert.notEqual(banner(hb({ lastOkAt: new Date(later - 3600000).toISOString() }), params, later)?.kind, 'unconfirmed');
+  assert.notEqual(banner({}, params, later)?.kind, 'unconfirmed', 'even an empty heartbeat object');
+  assert.notEqual(banner(hb({ status: 'source_unavailable', failingSince: '2027-01-31T00:00:00Z' }), params, later)?.kind, 'unconfirmed');
+});

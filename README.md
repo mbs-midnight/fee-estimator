@@ -94,8 +94,11 @@ plus a buffer. A full reservoir additionally absorbs peaks above the generation 
 Price, from `price_adjustment_function`: after each block the price is multiplied
 by `1 + logit(u)/a`, `a` = 100, `u` clamped to [0.01, 0.99]. Neutral at 50% full,
 +4.60% per block at 99%, −4.60% at 1%. No ceiling; floored at `min_block_price`.
-The 2×–10× scenarios scale the price only; load concentrated in one dimension
-would also raise that dimension's factor, so heavy-write workloads are understated.
+The 2×–10× scenarios scale the price only. The factors are already at their 4×
+limit (`update_from_fullness`, `cost_model.rs:384–400`: every factor is raised to
+at least `min_ratio` × the largest, then all four are rescaled to average 1), so
+more of the same traffic raises only the price. Fees move beyond these scenarios
+only if the network starts filling a different resource.
 
 ## What the estimator says
 

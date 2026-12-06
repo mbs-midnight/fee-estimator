@@ -205,8 +205,9 @@ export default function App() {
               <code>overall_price</code> = {fmt(price, 2)}. Fees scale linearly with it.
             </p>
             <p className="muted">
-              The 2&times; to 10&times; scenarios scale the price only. Under load concentrated in one dimension, that dimension&rsquo;s
-              factor would also rise, so heavy-write workloads are understated.
+              The 2&times; to 10&times; scenarios scale the price only. The factors are already at their {fmt(1 / PARAMS.costDimensionMinRatio, 0)}&times; limit,
+              so more of the same traffic raises only the price. Fees move beyond these scenarios only if the network starts filling a
+              different resource; see the scenario below.
             </p>
             <h3>Which resource is the network short on?</h3>
             <div className="pills scenario" role="group" aria-label="Which resource is the network short on?">

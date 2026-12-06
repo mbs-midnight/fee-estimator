@@ -9,9 +9,11 @@
 //              headroom below maxCapacity to keep generating for the whole run.
 //   sample     dustGenerationStatus for those addresses every hour (one batched
 //              indexer request each), SAMPLES times. Appends to data/scan/dustgen/samples.jsonl.
-//   report     the observed rate: slope of currentCapacity over time / nightBalance,
-//              in SPECK per STAR per second and DUST per NIGHT per day, against the
-//              parameter (generation_decay_rate) and 0.7143 DUST/NIGHT/day.
+//   report     per address: slope of currentCapacity over time / nightBalance, in SPECK
+//              per STAR per second and DUST per NIGHT per day, against the parameter
+//              (generation_decay_rate, 0.7143 DUST/NIGHT/day). Drops addresses whose
+//              cNIGHT UTXOs changed on Cardano (Koios, keyless), that reached maxCapacity,
+//              or whose nightBalance changed. Fewer than 3 survivors: inconclusive.
 //
 // Usage: node --env-file=.env.mainnet scripts/verify_dust_generation.mjs discover|sample|report
 import { mkdirSync, readFileSync, writeFileSync, appendFileSync, existsSync } from 'node:fs';
@@ -95,38 +97,80 @@ async function sample() {
   }
 }
 
-function report() {
+// Cardano side: did any of this stake key's cNIGHT UTXOs change (spent, split or added)
+// during the window? Any transaction touching the account that has cNIGHT in an input or
+// output at this stake key counts. The lookback starts LOOKBACK_H before the first sample,
+// because Midnight sees Cardano with a delay.
+const CNIGHT_POLICY = '0691b2fecca1ac4f53cb6dfb00b7013e561d1f34403b957cbb5af1fa'; // midnight-node res/mainnet/cnight-config.json
+const LOOKBACK_H = Number(process.env.LOOKBACK_H ?? 6);
+let koiosRequests = 0;
+const koiosGet = async (path) => {
+  koiosRequests++;
+  const r = await fetch(`${KOIOS}/${path}`, { headers: { accept: 'application/json' } });
+  if (!r.ok) throw new Error(`koios ${path.split('?')[0]}: HTTP ${r.status}`);
+  return r.json();
+};
+const koiosPost = async (path, body) => { koiosRequests++; return koios(path, body); };
+async function cnightChanges(stakeAddr, fromHeight, toTime) {
+  const txs = (await koiosGet(`account_txs?_stake_address=${stakeAddr}&_after_block_height=${fromHeight}`))
+    .filter((t) => t.block_time <= toTime);
+  if (!txs.length) return { txs: 0, cnightTxs: [] };
+  const info = await koiosPost('tx_info', { _tx_hashes: txs.map((t) => t.tx_hash), _inputs: true, _metadata: false, _assets: true, _withdrawals: false, _certs: false, _scripts: false, _bytecode: false });
+  const touches = (io) => io.stake_addr === stakeAddr && (io.asset_list ?? []).some((a) => a.policy_id === CNIGHT_POLICY);
+  const cnightTxs = info.filter((tx) => (tx.inputs ?? []).some(touches) || (tx.outputs ?? []).some(touches))
+    .map((tx) => ({ tx: tx.tx_hash, blockTime: new Date(tx.tx_timestamp * 1000).toISOString(),
+      spent: (tx.inputs ?? []).filter(touches).length, created: (tx.outputs ?? []).filter(touches).length }));
+  return { txs: txs.length, cnightTxs };
+}
+
+async function report() {
   const params = JSON.parse(readFileSync(join(here, '..', 'data', 'mainnet_params.json'), 'utf8'));
   const decay = params.dust.generation_decay_rate; // SPECK per STAR per second
+  const TOL = 0.005;
   const samples = readFileSync(join(DIR, 'samples.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((s) => s.rows);
+  const t0 = Date.parse(samples[0].at) / 1000, t1 = Date.parse(samples.at(-1).at) / 1000;
+  const fromBlock = (await koiosGet(`blocks?block_time=lte.${Math.floor(t0 - LOOKBACK_H * 3600)}&order=block_time.desc&limit=1&select=block_height,block_time`))[0];
   const byAddr = new Map();
   for (const s of samples) for (const r of s.rows) {
     if (!byAddr.has(r.cardanoRewardAddress)) byAddr.set(r.cardanoRewardAddress, []);
-    byAddr.get(r.cardanoRewardAddress).push({ t: Date.parse(s.at) / 1000, cap: Number(BigInt(r.currentCapacity)), max: Number(BigInt(r.maxCapacity)), night: Number(BigInt(r.nightBalance)), rate: Number(BigInt(r.generationRate)) });
+    byAddr.get(r.cardanoRewardAddress).push({ t: Date.parse(s.at) / 1000, cap: BigInt(r.currentCapacity), max: BigInt(r.maxCapacity), night: BigInt(r.nightBalance), rate: BigInt(r.generationRate) });
   }
-  const perAddr = [];
+  const addresses = [];
   for (const [addr, pts] of byAddr) {
-    const usable = pts.filter((p) => p.cap < p.max && p.night === pts[0].night);
-    if (usable.length < 3) { perAddr.push({ addr, note: 'too few points below cap or NIGHT balance changed' }); continue; }
-    // least-squares slope of capacity over time (SPECK/s)
-    const n = usable.length, mt = usable.reduce((a, p) => a + p.t, 0) / n, mc = usable.reduce((a, p) => a + p.cap, 0) / n;
-    const slope = usable.reduce((a, p) => a + (p.t - mt) * (p.cap - mc), 0) / usable.reduce((a, p) => a + (p.t - mt) ** 2, 0);
-    const perStar = slope / usable[0].night;
-    perAddr.push({ addr: addr.slice(0, 14) + '…', night: usable[0].night / 1e6, points: n, hours: (usable.at(-1).t - usable[0].t) / 3600,
-      observedSpeckPerStarPerS: perStar, declaredSpeckPerStarPerS: usable[0].rate / usable[0].night,
-      observedDustPerNightPerDay: perStar * 1e6 * 86400 / 1e15, vsParameter: perStar / decay - 1 });
+    const night = Number(pts[0].night);
+    // Rate on every address, survivor or not, so the dropped ones can be seen too.
+    const n = pts.length, ts = pts.map((p) => p.t), cs = pts.map((p) => Number(p.cap));
+    const mt = ts.reduce((a, x) => a + x, 0) / n, mc = cs.reduce((a, x) => a + x, 0) / n;
+    const slope = n >= 3 ? ts.reduce((a, t, i) => a + (t - mt) * (cs[i] - mc), 0) / ts.reduce((a, t) => a + (t - mt) ** 2, 0) : null; // SPECK/s
+    const perStar = slope == null ? null : slope / night;
+    const cardano = await cnightChanges(addr, fromBlock.block_height, t1);
+    const dropped = [];
+    if (cardano.cnightTxs.length) dropped.push(`cNIGHT UTXOs changed on Cardano (${cardano.cnightTxs.length} tx)`);
+    if (pts.some((p) => p.cap >= p.max)) dropped.push('currentCapacity reached maxCapacity');
+    if (pts.some((p) => p.night !== pts[0].night)) dropped.push('nightBalance changed on Midnight');
+    if (n < 3) dropped.push(`only ${n} samples`);
+    const vs = perStar == null ? null : perStar / decay - 1;
+    addresses.push({ addr, night: night / 1e6, points: n, hours: (ts.at(-1) - ts[0]) / 3600,
+      capacityShareOfMaxAtEnd: Number(pts.at(-1).cap * 10000n / pts.at(-1).max) / 10000,
+      cardanoTxsInWindow: cardano.txs, cnightTxs: cardano.cnightTxs,
+      observedSpeckPerStarPerS: perStar, declaredSpeckPerStarPerS: Number(pts[0].rate) / night,
+      observedDustPerNightPerDay: perStar == null ? null : perStar * 1e6 * 86400 / 1e15,
+      vsParameter: vs, survived: dropped.length === 0, dropped,
+      withinTolerance: dropped.length === 0 && vs != null ? Math.abs(vs) < TOL : null });
   }
-  const ok = perAddr.filter((a) => a.observedSpeckPerStarPerS);
-  const out = { parameter: { generationDecayRate: decay, dustPerNightPerDay: decay * 1e6 * 86400 / 1e15 }, samples: samples.length,
-    indexerRequests: samples.at(-1)?.requests, addresses: perAddr,
-    maxAbsDeviation: ok.length ? Math.max(...ok.map((a) => Math.abs(a.vsParameter))) : null,
-    verdict: ok.length >= 3 && Math.max(...ok.map((a) => Math.abs(a.vsParameter))) < 0.005 ? 'matches' : ok.length < 3 ? 'insufficient data' : 'does not match' };
-  writeFileSync(join(here, '..', 'data', 'dust_generation_check.json'), JSON.stringify({ at: new Date().toISOString(), ...out }, null, 2) + '\n');
-  console.log(JSON.stringify(out, null, 2));
+  const survivors = addresses.filter((a) => a.survived);
+  const verdict = survivors.length < 3 ? 'inconclusive' : survivors.every((a) => a.withinTolerance) ? 'matches' : 'does not match';
+  const out = { parameter: { generationDecayRate: decay, dustPerNightPerDay: decay * 1e6 * 86400 / 1e15 }, tolerance: TOL,
+    window: { from: samples[0].at, to: samples.at(-1).at, cardanoLookbackFromBlock: fromBlock.block_height, lookbackHours: LOOKBACK_H },
+    samples: samples.length, indexerRequests: samples.at(-1)?.requests, koiosRequests,
+    survived: `${survivors.length} of ${addresses.length}`, addresses, verdict,
+    rule: 'Drop an address if its cNIGHT UTXOs changed on Cardano during the window (or the lookback before it), its currentCapacity reached maxCapacity, or its nightBalance changed. Compare each survivor to the parameter on its own; fewer than 3 survivors is inconclusive.' };
+  if (!process.env.DRY) writeFileSync(join(here, '..', 'data', 'dust_generation_check.json'), JSON.stringify({ at: new Date().toISOString(), ...out }, null, 2) + '\n');
+  console.log(JSON.stringify(out, (k, v) => (k === 'addr' ? v.slice(0, 16) + '…' : v), 2));
 }
 
 const step = process.argv[2];
 if (step === 'discover') await discover();
 else if (step === 'sample') await sample();
-else if (step === 'report') report();
+else if (step === 'report') await report();
 else { console.error('usage: verify_dust_generation.mjs discover|sample|report'); process.exit(2); }

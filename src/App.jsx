@@ -5,7 +5,7 @@ import { HEARTBEAT_URL, banner as bannerFor, stampText, calibrationLine } from '
 import { switchHistory, fullBlockPhrase, mainnetToday, DIM_LABEL } from './copy.js';
 import { EXAMPLE_NIGHT_USD, fetchNightUsd } from './price.js';
 import LOCAL from './local_measurements.json';
-import { defaults as defaultInputs, toQuery } from './estimate.js';
+import { defaults as defaultInputs, toQuery, defaultPeak } from './estimate.js';
 import {
   budget, feeDust, feeAnatomy, priceMultiplier, blocksToMultiply, clampFactors,
   SPECKS_PER_DUST, dustRates,
@@ -196,7 +196,11 @@ export default function App({ initial = null }) {
     ? `CoinGecko, ${new Date(priceSrc.at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}`
     : priceSrc.kind === 'manual' ? 'your value'
     : `example price, ${new Date(EXAMPLE_NIGHT_USD.date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })}`;
-  const [peakTxPerHour, setPeakTxPerHour] = useState(init.peakPerHour);
+  // Peak tx/h follows the API's small-volume rule (defaultPeak) until the user
+  // edits it or the link gives it; after that it is never changed.
+  const [peakTxEdited, setPeakTxEdited] = useState(Boolean(init.peakPerHourGiven));
+  const [peakTxManual, setPeakTxManual] = useState(init.peakPerHour);
+  const setPeakTxPerHour = (v) => { setPeakTxEdited(true); setPeakTxManual(v); };
   const [peakHours, setPeakHours] = useState(init.peakHours);
   const [peaksPerDay, setPeaksPerDay] = useState(init.peaksPerDay);
   // null: not set, so the model uses peak tx/h x peak hours (no extra activity that day).
@@ -216,11 +220,20 @@ export default function App({ initial = null }) {
   const recoveryMinutes = fullnessMult > 1 ? blocksToMultiply(1 / fullnessMult, 1 - fullness / 100, A) * BLOCK_TIME_S / 60 : 0;
   const price = FLOOR * mult;
 
-  // Keep the URL in step with the inputs (same names as /api/estimate).
+  const autoPeak = defaultPeak({
+    total: rows.reduce((a, r) => a + r.txPerDay, 0), peakHours, peaksPerDay, defaultPerHour: DEFAULT_INPUTS.peakPerHour,
+  });
+  const peakTxPerHour = peakTxEdited ? peakTxManual : autoPeak.peakPerHour;
+  const peakNote = peakTxEdited ? null : autoPeak.note;
+
+  // Keep the URL in step with the inputs (same names as /api/estimate). An
+  // unedited peak is left out, so the link (and the API) apply the same rule; an
+  // edited one is always written, even if it equals the default.
   const shareQuery = toQuery({
-    tx: rows.map((r) => ({ presetId: r.presetId, perDay: r.txPerDay })), peakPerHour: peakTxPerHour, peakHours, peaksPerDay, peakDayTx,
+    tx: rows.map((r) => ({ presetId: r.presetId, perDay: r.txPerDay })),
+    peakPerHour: peakTxEdited ? peakTxPerHour : DEFAULT_INPUTS.peakPerHour, peakHours, peaksPerDay, peakDayTx,
     inflightSeconds, utxosPerWallet, bufferPct, priceMultiple: mult, regime: regimeId,
-  }, PARAMS);
+  }, PARAMS, { keep: peakTxEdited ? ['peakPerHour'] : [] });
   useEffect(() => {
     const next = `${location.pathname}${shareQuery ? `?${shareQuery}` : ''}${location.hash}`;
     if (next !== `${location.pathname}${location.search}${location.hash}`) history.replaceState(history.state, '', next);
@@ -242,6 +255,15 @@ export default function App({ initial = null }) {
     result: live,
     resourceDelta: regime.current ? 0 : live.nightRecommended / atCurrentResource.nightRecommended - 1,
     priceDelta: live.nightRecommended / atFloorPrice.nightRecommended - 1,
+  };
+  // A link can open with inconsistent inputs, so there may be no valid result
+  // yet: grey out the same mix sized without its peak inputs.
+  if (!lastValid.current) lastValid.current = {
+    result: budget({
+      rows: rows.map((r) => ({ ...r, frac: byId[r.presetId].frac, recipients: byId[r.presetId].recipients })),
+      price, factors: FACTORS, dust: PARAMS.dust, bufferPct, nightUsd, peakTxPerHour: 0, peakHours: 0, peaksPerDay, peakDayTx: null, inflightSeconds, utxosPerWallet,
+    }),
+    resourceDelta: 0, priceDelta: 0,
   };
   const stale = !live.valid;
   const { result, resourceDelta, priceDelta } = lastValid.current;
@@ -406,6 +428,7 @@ export default function App({ initial = null }) {
                 </div>
               </Field>
             </div>
+            {peakNote && <p className="line peak-note" role="status">{peakNote}</p>}
             {stale && <p className="field-error" role="alert">{live.error.message}</p>}
             <div className="two">
               <Field label="Seconds per transaction in flight"
@@ -480,7 +503,7 @@ export default function App({ initial = null }) {
           {stale && <p className="stale-note">Last valid result. Fix the peak inputs to update it.</p>}
           <div className={'hero' + (deficit ? ' deficit' : '')}>
             <div className="label">Hold this much NIGHT</div>
-            <div className="big">{fInt(result.nightRecommended)}<small>NIGHT</small></div>
+            <div className="big" data-night={result.nightRecommended.toFixed(2)}>{fInt(result.nightRecommended)}<small>NIGHT</small></div>
             {(Math.abs(resourceDelta) > 0.0005 || Math.abs(priceDelta) > 0.0005) && (
               <div className="deltas">
                 {Math.abs(resourceDelta) > 0.0005 && <span className={'delta ' + (resourceDelta > 0 ? 'up' : 'down')}>{fPct(resourceDelta)} NIGHT vs current</span>}

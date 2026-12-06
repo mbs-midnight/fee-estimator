@@ -51,3 +51,13 @@ if (cls) {
   }
 }
 if (st.reminder) upsert(TITLES.reminder, `${st.reminder.message}\n\nRun: ${run}`);
+// A preset whose family has had no transactions for 3 weekly runs: never swapped
+// automatically, so someone has to decide.
+for (const a of st.alerts ?? []) {
+  upsert(`Preset family missing: ${a.id}`, [
+    `The family behind preset \`${a.id}\` (${a.family}) has had no transactions in ${a.missingRuns} consecutive weekly windows.`,
+    `Family key: \`${a.familyKey}\``,
+    '', 'The preset is carried forward unchanged. Decide whether to retire it, or re-pin it to another family (src/presets.json familyKey).',
+    `Run: ${run}`,
+  ].join('\n'));
+}

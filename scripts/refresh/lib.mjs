@@ -8,7 +8,9 @@ export const THRESHOLDS = {
   modelVsExactMaxSpeck: 10,        // feeDust() vs Transaction.fees(), absolute
   exactVsChargedP99: 0.001,        // Transaction.fees() vs charged, relative
   exactVsChargedMax: 0.005,
-  minTransactions: 300,
+  minTransactions: 300,            // excluding DUST-spend-only transactions
+  minFamily: 50,                   // a preset updates only from a family this large in the window
+  missingRunsAlert: 3,             // weekly runs with zero family members before an issue
   maxDecodeErrors: 0,
   // Weekly churn: publish new presets only past these.
   presetFeeChange: 0.02,
@@ -85,7 +87,8 @@ export function gate(summary, t = THRESHOLDS) {
   const f = summary.fees ?? {};
   const failures = [];
   if ((summary.decodeErrors ?? 0) > t.maxDecodeErrors) failures.push(`${summary.decodeErrors} transactions failed to decode`);
-  if ((summary.kept ?? 0) < t.minTransactions) failures.push(`only ${summary.kept} costed transactions (need ${t.minTransactions})`);
+  const real = summary.keptExcludingDustOnly;
+  if (!(real >= t.minTransactions)) failures.push(`only ${real ?? 0} costed transactions excluding DUST-spend-only (need ${t.minTransactions})`);
   const mve = f.modelVsExactAbsSpeck?.max;
   if (!(mve <= t.modelVsExactMaxSpeck)) failures.push(`modeled vs Transaction.fees: max ${mve} SPECK (limit ${t.modelVsExactMaxSpeck})`);
   const p99 = f.exactVsCharged?.p99, max = f.exactVsCharged?.max;
@@ -94,20 +97,102 @@ export function gate(summary, t = THRESHOLDS) {
   return { pass: failures.length === 0, failures };
 }
 
-// Weekly churn: compare new presets with the committed ones at the same price
-// and factors, so only shape changes count.
-export function churn(oldPresets, newPresets, price, factors, t = THRESHOLDS) {
-  const reasons = [];
-  const oldById = new Map(oldPresets.presets.map((p) => [p.id, p]));
-  const newById = new Map(newPresets.presets.map((p) => [p.id, p]));
-  for (const [id, o] of oldById) {
-    const n = newById.get(id);
-    if (!n) { reasons.push(`${id}: no longer found (family gone or below ${newPresets.minFamily ?? 50})`); continue; }
-    const a = feeDust(o.frac, price, factors), b = feeDust(n.frac, price, factors);
-    if (Math.abs(b / a - 1) > t.presetFeeChange) reasons.push(`${id}: ${a.toFixed(4)} -> ${b.toFixed(4)} DUST (${((b / a - 1) * 100).toFixed(1)}%)`);
+// The same fee checks over one family's rows, for a family about to update a
+// preset. This is the per-family minimum: a family updates only with at least
+// minFamily members that all pass.
+export function familyGate(rows, t = THRESHOLDS) {
+  const failures = [];
+  if (rows.length < t.minFamily) failures.push(`${rows.length} transactions (need ${t.minFamily})`);
+  const ok = rows.filter((r) => /^\d+$/.test(r.exactFee ?? ''));
+  if (ok.length < rows.length) failures.push(`${rows.length - ok.length} without Transaction.fees`);
+  const mve = Math.max(0, ...ok.map((r) => Math.abs(Number(BigInt(r.modelFee) - BigInt(r.exactFee)))));
+  if (mve > t.modelVsExactMaxSpeck) failures.push(`modeled vs exact max ${mve} SPECK`);
+  const rel = ok.map((r) => Math.abs(Number(r.exactFee) / Number(r.fee) - 1)).sort((a, b) => a - b);
+  const max = rel.length ? rel[rel.length - 1] : 0;
+  const p99 = rel.length ? rel[Math.min(rel.length - 1, Math.floor(0.99 * rel.length))] : 0;
+  if (!(max < t.exactVsChargedMax)) failures.push(`exact vs charged max ${(max * 100).toFixed(4)}%`);
+  if (!(p99 < t.exactVsChargedP99)) failures.push(`exact vs charged p99 ${(p99 * 100).toFixed(4)}%`);
+  return { pass: failures.length === 0, failures };
+}
+
+const DIMS = ['read_time', 'compute_time', 'block_usage', 'bytes_written', 'bytes_churned'];
+const fmtN = (n) => n.toLocaleString('en-US');
+
+// Weekly preset update, family by family (each preset is pinned to a family).
+//   >= minFamily members in the window: the family must pass familyGate; its
+//     median-fee transaction replaces the preset only if the fee, at the same
+//     price and factors, moves > presetFeeChange. A preset that was carried
+//     forward goes back to measured.
+//   < minFamily: the preset keeps its committed values and original source and
+//     is marked carried forward. Zero members for missingRunsAlert consecutive
+//     runs raises an alert (an issue), never a swap.
+// `state` carries missing-run counts between runs (kept on the heartbeat
+// branch, so counting doesn't cause commits).
+export function updatePresets(committed, rows, state, { price, factors, now, window, t = THRESHOLDS }) {
+  const lim = committed.blockLimits;
+  const byFamily = new Map();
+  for (const r of rows) {
+    if (r.error || r.result === 'FAILURE' || !r.familyKey) continue;
+    if (!byFamily.has(r.familyKey)) byFamily.set(r.familyKey, []);
+    byFamily.get(r.familyKey).push(r);
   }
-  for (const id of newById.keys()) if (!oldById.has(id)) reasons.push(`${id}: new preset`);
-  return { changed: reasons.length > 0, reasons };
+  const prevState = state?.presets ?? {};
+  const out = JSON.parse(JSON.stringify(committed));
+  const reasons = [], perPreset = [], failures = [], alerts = [], citedRows = [];
+  const newState = { updatedAt: now, window, presets: {} };
+  for (const p of out.presets) {
+    const fam = byFamily.get(p.familyKey) ?? [];
+    const prev = prevState[p.id] ?? { missingRuns: 0 };
+    const n = fam.length;
+    const entry = { id: p.id, family: p.familyLabel, count: n };
+    if (n >= t.minFamily) {
+      const g = familyGate(fam, t);
+      if (!g.pass) {
+        failures.push(`${p.id} (${p.familyLabel}): ${g.failures.join('; ')}`);
+        entry.action = 'family gate failed';
+        perPreset.push(entry);
+        newState.presets[p.id] = { missingRuns: 0, lastCount: n };
+        continue;
+      }
+      const cand = [...fam].sort((a, b) => Number(BigInt(a.fee) - BigInt(b.fee)))[Math.floor(n / 2)];
+      const frac = Object.fromEntries(DIMS.map((d) => [d, cand.abs[d] / lim[d]]));
+      const a = feeDust(p.frac, price, factors), b = feeDust(frac, price, factors);
+      entry.delta = b / a - 1;
+      if (Math.abs(entry.delta) > t.presetFeeChange) {
+        p.source = {
+          ...p.source, net: 'mainnet', height: cand.height, time: cand.time, hash: cand.hash, bytes: cand.bytes,
+          bytesWritten: cand.abs.bytes_written, kind: cand.kind, class: cand.class, family: cand.family, familySize: n,
+          feeSpeck: cand.fee, exactFeeSpeck: cand.exactFee, price: cand.price, factors: cand.factors,
+        };
+        p.frac = frac;
+        p.note = `Median-fee transaction of ${fmtN(n)} in its family (${p.familyLabel}) in blocks ${fmtN(window[0])}–${fmtN(window[1])}.`;
+        p.status = { state: 'measured', updatedAt: now, window, familyCount: n };
+        citedRows.push(cand);
+        entry.action = 'updated';
+        reasons.push(`${p.id}: ${a.toFixed(4)} -> ${b.toFixed(4)} DUST (${(entry.delta * 100).toFixed(1)}%)`);
+      } else if (p.status?.state === 'carried') {
+        const { carriedSince, ...rest } = p.status;
+        p.status = { ...rest, state: 'measured', reconfirmedAt: now };
+        entry.action = 'back to measured (within 2%)';
+        reasons.push(`${p.id}: family back to ${n} (>= ${t.minFamily}), within 2%`);
+      } else {
+        entry.action = 'kept (within 2%)';
+      }
+      newState.presets[p.id] = { missingRuns: 0, lastCount: n };
+    } else {
+      const missingRuns = n === 0 ? (prev.missingRuns ?? 0) + 1 : 0;
+      if (p.status?.state !== 'carried') {
+        p.status = { ...(p.status ?? {}), state: 'carried', carriedSince: now };
+        reasons.push(`${p.id}: carried forward (${n} in window, need ${t.minFamily})`);
+      }
+      entry.action = 'carried forward';
+      entry.missingRuns = missingRuns;
+      if (missingRuns >= t.missingRunsAlert) alerts.push({ id: p.id, family: p.familyLabel, familyKey: p.familyKey, missingRuns });
+      newState.presets[p.id] = { missingRuns, lastCount: n };
+    }
+    perPreset.push(entry);
+  }
+  return { presets: out, changed: reasons.length > 0, reasons, perPreset, familyGate: { pass: failures.length === 0, failures }, alerts, state: newState, citedRows };
 }
 
 // Reminder to switch providers before the announced end date.

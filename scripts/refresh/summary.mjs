@@ -15,12 +15,18 @@ if (st.live) L.push(`| last day | median price ${st.live.medianPrice}, max ${st.
 L.push(`| material change | ${st.changed ? st.reasons.map((r) => r.replace(/\|/g, '/')).join('; ') : 'none'} |`);
 if (st.scan) L.push(`| scan | blocks ${st.scan.from}–${st.scan.to}: ${st.scan.transactions} tx, ${st.scan.decodeErrors} decode errors, modeled vs exact max ${st.scan.modelVsExactMaxSpeck} SPECK, exact vs charged p99 ${(st.scan.exactVsChargedP99 * 100).toFixed(4)}% / max ${(st.scan.exactVsChargedMax * 100).toFixed(4)}% |`);
 if (st.gate) L.push(`| gate | ${st.gate.pass ? 'pass' : st.gate.failures.join('; ')} |`);
-if (st.churn) L.push(`| presets | ${st.churn.changed ? st.churn.reasons.join('; ') : 'within 2%: kept the committed presets'} |`);
+if (st.familyGate && !st.familyGate.pass) L.push(`| family gate | ${st.familyGate.failures.join('; ')} |`);
 L.push(`| tests + build | ${tested} |`);
 L.push(`| commit | ${committed} |`);
 if (st.reminder) L.push(`| reminder | ${st.reminder.message} |`);
 if (!st.ok) L.push(`| detail | ${String(st.detail ?? '').replace(/https?:\/\/\S+/g, '<url>').replace(/\|/g, '/').slice(0, 300)} |`);
 L.push('');
+if (st.presets) {
+  L.push('### Presets (family by family)', '', '| preset | family | in window | action |', '|---|---|---|---|');
+  for (const p of st.presets) L.push(`| ${p.id} | ${String(p.family).slice(0, 48)} | ${p.count} | ${p.action}${p.delta != null ? ` (${(p.delta * 100).toFixed(2)}%)` : ''}${p.missingRuns ? `, ${p.missingRuns} empty run(s)` : ''} |`);
+  if ((st.alerts ?? []).length) L.push('', `Missing-family issues: ${st.alerts.map((a) => a.id).join(', ')}`);
+  L.push('');
+}
 const r = st.requests ?? {};
 L.push(`### Indexer requests: ${r.total ?? 0}`);
 L.push(`daily part ${r.daily ?? 0}, scan ${r.scan ?? 0}, retries ${r.retries ?? 0}.`);

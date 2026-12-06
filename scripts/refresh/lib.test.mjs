@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { summarizeSamples, nextRegimes, materialChange, gate, churn, sourceEndReminder, THRESHOLDS } from './lib.mjs';
+import { summarizeSamples, nextRegimes, materialChange, gate, familyGate, updatePresets, sourceEndReminder, THRESHOLDS } from './lib.mjs';
 import { clampFactors } from '../../src/model.js';
 
 const W = clampFactors('write', 0.25), B = clampFactors('block', 0.25);
@@ -46,11 +46,12 @@ test('materialChange: governance edits and > 1% median price moves only', () => 
 });
 
 test('gate: today’s scan passes; each threshold fails on its own', () => {
-  const ok = { decodeErrors: 0, kept: 12458, fees: { modelVsExactAbsSpeck: { max: 2 }, exactVsCharged: { p99: 0.00016, max: 0.00026 } } };
+  const ok = { decodeErrors: 0, kept: 12458, keptExcludingDustOnly: 3041, fees: { modelVsExactAbsSpeck: { max: 2 }, exactVsCharged: { p99: 0.00016, max: 0.00026 } } };
   assert.deepEqual(gate(ok), { pass: true, failures: [] });
   const bad = (patch) => gate({ ...ok, ...patch });
   assert.equal(bad({ decodeErrors: 1 }).pass, false);
-  assert.equal(bad({ kept: 299 }).pass, false);
+  assert.equal(bad({ keptExcludingDustOnly: 299 }).pass, false, 'DUST-only traffic does not count toward the minimum');
+  assert.equal(bad({ kept: 50000, keptExcludingDustOnly: 120 }).pass, false);
   assert.equal(bad({ fees: { ...ok.fees, modelVsExactAbsSpeck: { max: 11 } } }).pass, false);
   assert.equal(bad({ fees: { ...ok.fees, exactVsCharged: { p99: 0.0011, max: 0.002 } } }).pass, false);
   assert.equal(bad({ fees: { ...ok.fees, exactVsCharged: { p99: 0.0002, max: 0.006 } } }).pass, false);
@@ -58,13 +59,61 @@ test('gate: today’s scan passes; each threshold fails on its own', () => {
   assert.equal(THRESHOLDS.exactVsChargedMax, 0.005);
 });
 
-test('churn: under 2% is noise; over 2%, a lost preset or a new one publishes', () => {
-  const frac = (w) => ({ read_time: 0.002, compute_time: 0.004, block_usage: 0.007, bytes_written: w, bytes_churned: 0.0003 });
-  const old = { presets: [{ id: 'a', frac: frac(0.0068) }, { id: 'b', frac: frac(0.01) }] };
-  assert.equal(churn(old, { presets: [{ id: 'a', frac: frac(0.0069) }, { id: 'b', frac: frac(0.01) }] }, 10, W).changed, false);
-  assert.equal(churn(old, { presets: [{ id: 'a', frac: frac(0.0080) }, { id: 'b', frac: frac(0.01) }] }, 10, W).changed, true);
-  assert.match(churn(old, { presets: [{ id: 'a', frac: frac(0.0068) }] }, 10, W).reasons[0], /no longer found/);
-  assert.match(churn(old, { presets: [...old.presets, { id: 'c', frac: frac(0.01) }] }, 10, W).reasons[0], /new preset/);
+const lim = { read_time: 2e12, compute_time: 2e12, block_usage: 1e6, bytes_written: 50000, bytes_churned: 5e7 };
+const row = (fam, written, fee, extra = {}) => ({
+  familyKey: fam, family: 'f', height: 100, time: 't', hash: `h${written}-${fee}`, bytes: 7000, kind: 'ContractCall', class: 'call', result: 'SUCCESS',
+  fee: String(fee), exactFee: String(fee), modelFee: String(fee), price: 10, factors: W,
+  abs: { read_time: 4e9, compute_time: 8e9, block_usage: 7000, bytes_written: written, bytes_churned: 15000 }, ...extra,
+});
+const frac = (w) => ({ read_time: 0.002, compute_time: 0.004, block_usage: 0.007, bytes_written: w / 50000, bytes_churned: 0.0003 });
+const committed = () => ({ blockLimits: lim, presets: [
+  { id: 'big', familyKey: 'call:A/x', familyLabel: 'x', frac: frac(340), source: { height: 1, time: '2026-12-01T00:00:00Z' }, status: { state: 'measured' } },
+  { id: 'rare', familyKey: 'deploy', familyLabel: 'deploy', frac: frac(23000), source: { height: 2, time: '2026-12-02T00:00:00Z' }, status: { state: 'measured' } },
+] });
+const opts = { price: 10, factors: W, now: '2026-12-08T05:17:00Z', window: [1000, 6999] };
+
+test('updatePresets: a big family within 2% is kept; past 2% it updates from its own median', () => {
+  const same = Array.from({ length: 60 }, (_, i) => row('call:A/x', 340 + (i % 3), 2e14 + i));
+  const r1 = updatePresets(committed(), same, {}, opts);
+  assert.equal(r1.perPreset.find((p) => p.id === 'big').action, 'kept (within 2%)');
+  const heavier = Array.from({ length: 60 }, (_, i) => row('call:A/x', 500, 3e14 + i));
+  const r2 = updatePresets(committed(), heavier, {}, opts);
+  const big = r2.presets.presets.find((p) => p.id === 'big');
+  assert.equal(r2.perPreset.find((p) => p.id === 'big').action, 'updated');
+  assert.equal(big.source.familySize, 60);
+  assert.equal(big.frac.bytes_written, 500 / 50000);
+  assert.equal(big.status.state, 'measured');
+});
+
+test('updatePresets: under 50 carries forward with the original source; 3 empty runs alert, never swap', () => {
+  const few = [row('deploy', 23000, 1e16)];
+  const r1 = updatePresets(committed(), few, {}, opts);
+  const rare = r1.presets.presets.find((p) => p.id === 'rare');
+  assert.equal(rare.status.state, 'carried');
+  assert.equal(rare.source.height, 2, 'original source kept');
+  assert.deepEqual(rare.frac, committed().presets[1].frac, 'values unchanged');
+  assert.equal(r1.state.presets.rare.missingRuns, 0, 'present but few is not missing');
+  let state = {};
+  let r;
+  for (let k = 0; k < 3; k++) { r = updatePresets(committed(), [], state, opts); state = r.state; }
+  assert.equal(r.state.presets.rare.missingRuns, 3);
+  assert.deepEqual(r.alerts.map((a) => a.id).sort(), ['big', 'rare']);
+  assert.equal(r.presets.presets.find((p) => p.id === 'rare').source.height, 2);
+});
+
+test('updatePresets: a carried preset whose family returns goes back to measured', () => {
+  const c = committed(); c.presets[0].status = { state: 'carried', carriedSince: '2026-12-01T00:00:00Z' };
+  const r = updatePresets(c, Array.from({ length: 55 }, (_, i) => row('call:A/x', 340, 2e14 + i)), {}, opts);
+  assert.equal(r.presets.presets[0].status.state, 'measured');
+  assert.equal(r.changed, true);
+});
+
+test('familyGate: an updating family needs 50 members that all match', () => {
+  const good = Array.from({ length: 50 }, (_, i) => row('call:A/x', 340, 2e14 + i));
+  assert.equal(familyGate(good).pass, true);
+  assert.equal(familyGate(good.slice(0, 49)).pass, false);
+  const drift = good.map((r, i) => (i === 0 ? { ...r, fee: String(Math.round(2e14 * 0.99)) } : r));
+  assert.equal(familyGate(drift).pass, false, 'one tx 1% off charged fails the max');
 });
 
 test('sourceEndReminder: only for the ending provider, only from 2027-01-20', () => {

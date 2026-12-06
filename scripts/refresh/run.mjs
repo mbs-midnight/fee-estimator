@@ -5,9 +5,11 @@
 //           data/mainnet_params.json, data/regimes.json and src/params.json only
 //           if something material changed (a governance parameter, the dominant
 //           resource, settled/unsettled, or the day's median price by > 1%).
-//   weekly  daily, then scan the latest 6,000 blocks, gate the scan, rebuild the
-//           presets, and keep them only if a preset moved > 2% or a family went
-//           away. On any gate failure nothing is kept.
+//   weekly  daily, then scan the latest 6,000 blocks and gate the scan. Each
+//           preset is pinned to a family: it updates from that family's median
+//           if the family has >= 50 members that pass the per-family gate and
+//           the fee moved > 2%; with fewer it is carried forward unchanged.
+//           On any gate failure nothing is kept.
 //
 // Always writes data/scan/refresh_status.json for the workflow, which commits,
 // pushes the heartbeat and opens issues from it. Exits 1 on a failure.
@@ -19,7 +21,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { gql, decodeParams, summarizeParams, indexerLabel, source, stats, UpgradeDetected, SourceUnavailable } from '../lib/chain.mjs';
 import { checkSchema } from './schema.mjs';
-import { summarizeSamples, nextRegimes, materialChange, gate, churn, sourceEndReminder, THRESHOLDS } from './lib.mjs';
+import { summarizeSamples, nextRegimes, materialChange, gate, updatePresets, sourceEndReminder, THRESHOLDS } from './lib.mjs';
 import { buildParams } from './build_params.mjs';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -125,19 +127,37 @@ async function weekly({ tip }) {
   };
   run('scripts/analyze_scan.mjs', [chunk]);
   const summary = readJson('data/mainnet_l9_summary.json');
-  status.scan = { from, to, transactions: summary.kept, decodeErrors: summary.decodeErrors, failedDropped: summary.failedDropped,
+  status.scan = { from, to, transactions: summary.kept, excludingDustOnly: summary.keptExcludingDustOnly, decodeErrors: summary.decodeErrors, failedDropped: summary.failedDropped,
     modelVsExactMaxSpeck: summary.fees?.modelVsExactAbsSpeck?.max, exactVsChargedP99: summary.fees?.exactVsCharged?.p99, exactVsChargedMax: summary.fees?.exactVsCharged?.max };
   const g = gate(summary);
   status.gate = g;
   if (!g.pass) { restore(); const e = new Error(`gate failed: ${g.failures.join('; ')}`); e.failureClass = 'gate_failed'; throw e; }
 
-  try { run('scripts/derive_presets.mjs', []); }
-  catch (e) { restore(); e.failureClass = 'gate_failed'; e.message = `derive_presets failed: ${e.message}`; throw e; }
+  // Presets, family by family (scripts/refresh/lib.mjs updatePresets).
+  const rows = readFileSync(path('data/scan/shapes_mainnet_l9.jsonl'), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  const prevStatePath = path('data/scan/preset_state.prev.json');
+  const prevState = existsSync(prevStatePath) ? JSON.parse(readFileSync(prevStatePath, 'utf8')) : {};
   const params = readJson('src/params.json');
-  const c = churn(JSON.parse(before.presets), readJson('src/presets.json'), params.minBlockPrice, params.scenarios[0].factors);
-  status.churn = c;
-  if (c.changed) { status.changed = true; status.reasons.push(...c.reasons.map((r) => `preset ${r}`)); }
-  else restore(); // nothing material: keep the committed presets, cited rows and summary
+  const u = updatePresets(JSON.parse(before.presets), rows, prevState, {
+    price: params.minBlockPrice, factors: params.scenarios.find((x) => x.current).factors, now: status.checkedAt, window: [from, to],
+  });
+  status.presets = u.perPreset;
+  status.familyGate = u.familyGate;
+  status.alerts = u.alerts;
+  writeJson('data/scan/preset_state.json', u.state);
+  if (!u.familyGate.pass) { restore(); const e = new Error(`family gate failed: ${u.familyGate.failures.join('; ')}`); e.failureClass = 'gate_failed'; throw e; }
+  if (u.changed) {
+    writeJson('src/presets.json', u.presets);
+    // Cited rows: the ones the presets now point at (new sources replace old).
+    const keep = new Set(u.presets.presets.map((p) => p.source.hash));
+    const old = before.cited.split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((r) => keep.has(r.hash));
+    const merged = [...old, ...u.citedRows.filter((r) => !old.some((o) => o.hash === r.hash))];
+    writeFileSync(path('data/mainnet_l9_cited.jsonl'), merged.map((r) => JSON.stringify(r)).join('\n') + '\n');
+    status.changed = true;
+    status.reasons.push(...u.reasons.map((r) => `preset ${r}`));
+  } else {
+    restore(); // nothing material: keep the committed presets, cited rows and summary
+  }
 }
 
 let exitCode = 0;

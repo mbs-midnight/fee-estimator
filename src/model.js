@@ -93,29 +93,67 @@ export function budget({ rows, price, factors, bufferPct, nightUsd, peakTxPerHou
   // it when full can never pay it, whatever the average.
   const maxFee = priced.filter((r) => r.txPerDay > 0).reduce((m, r) => Math.max(m, r.fee), 0);
 
-  // Infinite runway: generation must match burn. Generation is linear in NIGHT
-  // held, at DUST_PER_NIGHT_PER_DAY, as long as the reservoir is below cap.
+  // ---- sizing ----------------------------------------------------------------
+  // The peak is PART OF the daily total: rows' txPerDay already include the peak
+  // transactions; the peak inputs only say how they bunch up. So the day splits
+  // into peak hours (peakHours x peaksPerDay) at the peak rate, and off-peak hours
+  // carrying the rest of the daily burn.
+  const peaks = Math.max(peaksPerDay, 0);
+  const peakHoursPerDay = Math.min(Math.max(peakHours, 0) * peaks, 24);
+  const offPeakHours = 24 - peakHoursPerDay;
+  const peakBurnPerHour = peakTxPerHour * avgFee;
+  const peakTxPerDay = peakTxPerHour * peakHoursPerDay;
+  const peakExceedsDaily = peakTxPerDay > txPerDay * (1 + 1e-9) || (peakHoursPerDay >= 24 && peaks > 0);
+  const offPeakBurnPerHour = offPeakHours > 0 ? Math.max(0, dailyBurn - peakBurnPerHour * peakHoursPerDay) / offPeakHours : 0;
+  // Gap between the end of one peak and the start of the next.
+  const peakGapHours = peaks > 0 ? 24 / peaks - peakHours : Infinity;
+  const genPerNightPerHour = DUST_PER_NIGHT_PER_DAY / 24;
+
+  // Three amounts of NIGHT; the recommendation is the largest, so it never
+  // triggers its own refill or reservoir warning.
+  //  1. daily burn: generation matches burn over the day, plus the buffer.
   const nightEquilibrium = dailyBurn / DUST_PER_NIGHT_PER_DAY;
-  const nightRecommended = nightEquilibrium * (1 + bufferPct / 100);
+  const nightForBurn = nightEquilibrium * (1 + bufferPct / 100);
+  //  2. daily peaks: the reservoir drained during a peak, (peakBurn - g) x peakHours,
+  //     refills within the gap at (g - offPeakBurn), g = N x genPerNightPerHour:
+  //       N >= (peakBurn x peakHours + gap x offPeakBurn) / (genPerNightPerHour x (gap + peakHours)).
+  //     With evenly spaced peaks this equals the daily equilibrium exactly: each
+  //     peak-to-peak cycle burns 1/peaks of the day, and generation over a cycle
+  //     matches it. It binds only for inconsistent inputs (peak volume above the
+  //     daily total, where off-peak burn is clamped at 0).
+  const nightForRefill = peaks > 0 && peakHours > 0 && peakBurnPerHour > 0
+    ? (peakGapHours > 0
+      ? (peakBurnPerHour * peakHours + peakGapHours * offPeakBurnPerHour) / (genPerNightPerHour * (peakGapHours + peakHours))
+      : peakBurnPerHour / genPerNightPerHour) // back-to-back peaks: generation must keep up
+    : 0;
+  //  3. peak size: a full reservoir must last the whole peak,
+  //       N x cap >= (peakBurn - N x genPerNightPerHour) x peakHours.
+  //     A full reservoir holds about 7 days of generation, so this binds only if
+  //     one peak burns several times the whole daily total (inconsistent input).
+  const nightForReservoir = peakHours > 0 && peakBurnPerHour > 0
+    ? peakBurnPerHour * peakHours / (DUST_CAP_PER_NIGHT + genPerNightPerHour * peakHours)
+    : 0;
+  const candidates = [['daily burn', nightForBurn], ['daily peaks', nightForRefill], ['peak size', nightForReservoir]];
+  const [sizedBy, nightRecommended] = candidates.reduce((best, c) => (c[1] > best[1] * (1 + 1e-9) ? c : best));
   const reservoirDust = nightRecommended * DUST_CAP_PER_NIGHT;
   const dailyGeneration = nightRecommended * DUST_PER_NIGHT_PER_DAY;
 
-  // Burst: a full reservoir can absorb spending above the generation rate.
-  const peakBurnPerHour = peakTxPerHour * avgFee;
+  // Burst: a full reservoir absorbs spending above the generation rate.
   const generationPerHour = dailyGeneration / 24;
-  const netDrainPerHour = Math.max(peakBurnPerHour - generationPerHour, 0);
+  // (a drain within rounding of zero is no drain: peak burn equal to generation)
+  const rawDrain = peakBurnPerHour - generationPerHour;
+  const netDrainPerHour = rawDrain > 1e-9 * Math.max(peakBurnPerHour, generationPerHour) ? rawDrain : 0;
   const burstHoursCovered = netDrainPerHour > 0 ? reservoirDust / netDrainPerHour : Infinity;
   const peakDrain = netDrainPerHour * peakHours;
-  const nightForPeak = peakDrain > 0 ? peakDrain / DUST_CAP_PER_NIGHT : 0; // extra NIGHT so the reservoir covers the peak
-  // Refill after a peak comes only from the daily surplus. With generation at or
-  // below burn there is none: the reservoir never refills (refillHours = Infinity).
+  const nightForPeak = peakDrain > 0 ? peakDrain / DUST_CAP_PER_NIGHT : 0; // NIGHT of reservoir the peak uses
+  // Refill after a peak, from generation minus the off-peak burn. With the
+  // sizing above this is always possible for valid inputs; the guard stays for
+  // inconsistent ones.
   const surplusPerDay = dailyGeneration - dailyBurn;
-  const noSurplus = dailyBurn > 0 && surplusPerDay <= 0;
-  const refillHours = peakDrain <= 0 ? 0 : noSurplus ? Infinity : peakDrain / surplusPerDay * 24;
-  // Peaks repeat: the reservoir must refill in the gap before the next one.
-  const peaks = Math.max(peaksPerDay, 0);
-  const peakGapHours = peaks > 0 ? 24 / peaks - peakHours : Infinity;
-  const refillBeforeNextPeak = peakDrain <= 0 || (Number.isFinite(refillHours) && refillHours <= peakGapHours);
+  const refillPerHour = generationPerHour - offPeakBurnPerHour;
+  const noSurplus = peakDrain > 0 && refillPerHour <= 0;
+  const refillHours = peakDrain <= 0 ? 0 : noSurplus ? Infinity : peakDrain / refillPerHour;
+  const refillBeforeNextPeak = peakDrain <= 0 || (Number.isFinite(refillHours) && refillHours <= peakGapHours * (1 + 1e-9) + 1e-9);
 
   // Concurrency. The wallet SDK tracks pending DUST per DUST UTXO, not per
   // wallet (dust-wallet CoreWallet.pendingDust; verified on stagenet 2026-09-11:
@@ -151,9 +189,11 @@ export function budget({ rows, price, factors, bufferPct, nightUsd, peakTxPerHou
   return {
     priced, txPerDay, dailyBurn, avgFee, maxFee,
     nightEquilibrium, nightRecommended, reservoirDust, dailyGeneration,
-    surplusPerDay, noSurplus, peakGapHours, refillBeforeNextPeak,
+    surplusPerDay, noSurplus, peakGapHours, refillBeforeNextPeak, refillPerHour,
+    sizedBy, nightForBurn, nightForRefill, nightForReservoir,
+    peakTxPerDay, peakExceedsDaily, offPeakBurnPerHour, peakHoursPerDay,
     runwayDaysNoGeneration: dailyBurn > 0 ? reservoirDust / dailyBurn : Infinity,
-    peakBurnPerHour, generationPerHour, netDrainPerHour, burstHoursCovered, nightForPeak, refillHours,
+    peakBurnPerHour, generationPerHour, netDrainPerHour, burstHoursCovered, nightForPeak, peakDrain, refillHours,
     concurrent, utxos, walletsNeeded, totalUtxos, nightPerWallet, nightPerUtxo,
     utxoReservoirDust, utxoTurnSeconds, utxoRegenPerTurn, utxoTooSmall,
     utxoTurnsPerHour, utxoPeakSpend, utxoPeakRegen, utxoPeakAvailable, utxoPeakAtRisk,

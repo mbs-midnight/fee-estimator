@@ -331,7 +331,10 @@ export default function App() {
                 </div>
                 {priceError && <div className="hint price-error" role="status">{priceError}</div>}
               </Field>
-              <Field label="Peak transactions per hour" help="The busiest hour you expect to sponsor."><Num value={peakTxPerHour} onChange={setPeakTxPerHour} step={50} /></Field>
+              <Field label="Peak transactions per hour" hint="Part of your daily total, not extra."
+                help="The busiest hour you expect to sponsor. These transactions are already counted in the per-day volumes above; the peak only says how they bunch up.">
+                <Num value={peakTxPerHour} onChange={setPeakTxPerHour} step={50} />
+              </Field>
               <Field label="Peak lasts (hours)"><Num value={peakHours} onChange={setPeakHours} step={0.5} /></Field>
               <Field label="Peaks per day" help="How often the peak repeats. Used to check that the reservoir refills before the next one.">
                 <Num value={peaksPerDay} onChange={setPeaksPerDay} min={0} step={1} />
@@ -413,7 +416,9 @@ export default function App() {
               Burns {fmt(result.dailyBurn)} DUST/day, generates {fmt(result.dailyGeneration)}
               {deficit ? <b> &mdash; a deficit of {fmt(-result.surplusPerDay)} DUST/day</b> : null}.
               Equilibrium {fInt(result.nightEquilibrium)} NIGHT + {bufferPct}% buffer.
+              {result.sizedBy !== 'daily burn' && <> The peak needs more than that, so the holding is sized by the peak.</>}
             </div>
+            <div className="sized-by">sized by: {result.sizedBy === 'daily burn' ? `daily burn + ${bufferPct}% buffer` : result.sizedBy}</div>
             <div className="stats">
               <Stat k="At $" v={nightUsd > 0 ? `$${fmt(result.usdRecommended)}` : '—'} s={`at $${nightUsd} per NIGHT`} />
               <Stat k="Average fee" v={`${fmt(result.avgFee, 3)} DUST`} s={`${fInt(result.txPerDay)} tx/day`} />
@@ -428,12 +433,16 @@ export default function App() {
               <Stat k="Peak burn" v={`${fmt(result.peakBurnPerHour)} DUST/h`} s={`vs ${fmt(result.generationPerHour)} DUST/h generated`} />
               <Stat k="Reservoir covers the peak for" v={fHours(result.burstHoursCovered)} tone={result.burstHoursCovered < peakHours ? 'warn' : 'ok'}
                 s={result.burstHoursCovered < peakHours ? `shorter than the ${peakHours} h peak` : 'longer than the peak'} />
-              <Stat k="Extra NIGHT so the reservoir covers it" v={result.nightForPeak > result.nightRecommended ? fInt(result.nightForPeak - result.nightRecommended) : '0'}
-                s={result.nightForPeak > 0 ? `${fInt(result.nightForPeak)} NIGHT of reservoir needed for the peak` : 'generation alone keeps up'} />
+              <Stat k="Reservoir used by a peak" v={result.peakDrain > 0 ? `${fmt(result.peakDrain)} DUST` : '0'}
+                s={result.peakDrain > 0 ? `${fmt(100 * result.peakDrain / result.reservoirDust, 1)}% of a full reservoir` : 'generation keeps up with the peak'} />
               <Stat k="Refill after the peak" v={result.noSurplus ? 'never' : result.refillHours > 0 ? fHours(result.refillHours) : '—'}
                 tone={result.noSurplus || !result.refillBeforeNextPeak ? 'warn' : undefined}
-                s={result.noSurplus ? 'generation doesn’t exceed burn' : result.refillHours > 0 ? `from your daily surplus; next peak in ${fHours(Math.max(result.peakGapHours, 0))}` : 'from your daily surplus'} />
+                s={result.noSurplus ? 'generation doesn’t exceed off-peak burn' : result.refillHours > 0 ? `from off-peak generation; next peak in ${fHours(Math.max(result.peakGapHours, 0))}` : 'nothing to refill'} />
             </div>
+            {result.peakExceedsDaily && (
+              <p className="line warnline" role="status">Your peak adds up to {fInt(result.peakTxPerDay)} transactions a day, more than your daily
+              total of {fInt(result.txPerDay)}. The peak is part of the daily total: raise the daily volumes or lower the peak.</p>
+            )}
             {result.noSurplus && (
               <p className="line warnline" role="status">Generation doesn&rsquo;t exceed burn, so there&rsquo;s no surplus to refill the reservoir after a peak. Add a safety buffer above 0%.</p>
             )}

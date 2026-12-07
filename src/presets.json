@@ -70,13 +70,14 @@
       "familyKey": "transfer:1in-2out:guaranteed",
       "familyLabel": "unshielded transfer, 1 in / 2 out, guaranteed",
       "status": {
-        "state": "measured",
+        "state": "carried",
         "updatedAt": "2026-12-06T03:45:08.819Z",
         "window": [
           3740181,
           3758180
         ],
-        "familyCount": null
+        "familyCount": null,
+        "carriedSince": "2026-12-07T17:09:53.196Z"
       },
       "refresh": {
         "minCount": 5,
@@ -200,13 +201,14 @@
       "familyKey": "call:9cec0b8eb7b8bbb7e2fd5981a081670922c734faad785a942ad2eb714b8d7b02/leave:guaranteed",
       "familyLabel": "leave (guaranteed)",
       "status": {
-        "state": "measured",
+        "state": "carried",
         "updatedAt": "2026-12-06T03:45:08.819Z",
         "window": [
           3740181,
           3758180
         ],
-        "familyCount": null
+        "familyCount": null,
+        "carriedSince": "2026-12-07T17:09:53.196Z"
       },
       "refresh": {
         "minCount": 50,
@@ -265,13 +267,14 @@
       "familyKey": "call:02c6c841af1e3e08eb4d0c1825c33149ba14e68b4d3b0e25eaab6f6a80a92993/mintShadow:guaranteed",
       "familyLabel": "mintShadow (guaranteed)",
       "status": {
-        "state": "measured",
+        "state": "carried",
         "updatedAt": "2026-12-06T03:45:08.819Z",
         "window": [
           3740181,
           3758180
         ],
-        "familyCount": null
+        "familyCount": null,
+        "carriedSince": "2026-12-07T17:09:53.196Z"
       },
       "refresh": {
         "minCount": 5,
@@ -494,15 +497,15 @@
       "group": "contract",
       "source": {
         "net": "mainnet",
-        "height": 3744410,
-        "hash": "408a74431daf4807f3fed92bfa851eb4a458c00f3af0356b7a747cb5c98b2d21",
-        "bytes": 23661,
-        "bytesWritten": 23077,
+        "height": 3777996,
+        "hash": "46a642ed8b0974ab8c8da44b79a4c4385e64d57b9f8654db71966c7a702e4d4a",
+        "bytes": 4989,
+        "bytesWritten": 4363,
         "kind": "ContractDeploy",
         "class": "deploy",
-        "familySize": null,
-        "feeSpeck": "10691357485714286",
-        "exactFeeSpeck": "10691357485714286",
+        "familySize": 5,
+        "feeSpeck": "2029688914285715",
+        "exactFeeSpeck": "2029688914285715",
         "price": 10,
         "factors": {
           "read": 0.5714285714285714,
@@ -510,26 +513,26 @@
           "block": 0.5714285714285714,
           "write": 2.2857142857142856
         },
-        "time": "2026-12-05T00:32:42.000Z"
+        "time": "2026-12-07T08:42:24.001Z"
       },
       "frac": {
         "read_time": 0.0018275,
         "compute_time": 0.002722527288,
-        "block_usage": 0.023593,
-        "bytes_written": 0.46154,
+        "block_usage": 0.004921,
+        "bytes_written": 0.08726,
         "bytes_churned": 0.00030864
       },
-      "note": "Median of 10 mainnet deployments. Ledger 9.1.0.1 charges each deploy for its full initial state.",
+      "note": "Median-fee transaction of 5 in its family (contract deployment) in blocks 3,777,069–3,783,068.",
       "familyKey": "deploy",
       "familyLabel": "contract deployment",
       "status": {
         "state": "measured",
-        "updatedAt": "2026-12-06T03:45:08.819Z",
+        "updatedAt": "2026-12-07T17:09:53.196Z",
         "window": [
-          3740181,
-          3758180
+          3777069,
+          3783068
         ],
-        "familyCount": null
+        "familyCount": 5
       },
       "refresh": {
         "minCount": 5,

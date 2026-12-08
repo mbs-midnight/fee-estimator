@@ -60,3 +60,12 @@ test('page = API when the peak is given, when it fits, and with no inputs', () =
     assert.equal(p.note, body.notes[0] ?? null, search);
   }
 });
+
+test('"verified on mainnet" shows only for a report that meets the rule: ≥3 addresses, each ≥6 h, all matching 0.7143', () => {
+  const check = JSON.parse(readFileSync(join(root, 'data', 'dust_generation_check.json'), 'utf8'));
+  const ok = check.addresses.filter((a) => a.status === 'matches' && a.spanHours >= 6 && !a.dropped.length && +a.observedDustPerNightPerDay.toFixed(4) === 0.7143);
+  assert.equal(check.verdict, 'matches');
+  assert.ok(ok.length >= 3, `${ok.length} addresses qualify`);
+  assert.equal(check.parameter.generationDecayRate, params.dust.generationDecayRate, 'verified against today\'s parameter');
+  assert.match(render(null).replace(/<!-- -->/g, ''), /Verified on mainnet \d+ \w+ \d{4}\./);
+});

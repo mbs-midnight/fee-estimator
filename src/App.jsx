@@ -6,6 +6,7 @@ import { switchHistory, fullBlockPhrase, mainnetToday, DIM_LABEL } from './copy.
 import { EXAMPLE_NIGHT_USD, fetchNightUsd } from './price.js';
 import LOCAL from './local_measurements.json';
 import { defaults as defaultInputs, toQuery, defaultPeak } from './estimate.js';
+import DUSTGEN_CHECK from '../data/dust_generation_check.json';
 import {
   budget, feeDust, feeAnatomy, priceMultiplier, blocksToMultiply, clampFactors,
   SPECKS_PER_DUST, dustRates,
@@ -655,6 +656,14 @@ export default function App({ initial = null }) {
           in {(TIME_TO_CAP_S / 86400).toFixed(1)} days ({TIME_TO_CAP_S.toLocaleString('en-US')} s). Generation stops at the cap and resumes as soon as DUST is spent,
           so <em>NIGHT held &times; {DUST_PER_NIGHT_PER_DAY.toFixed(3)} is the most DUST you can burn per day forever</em>, and a full reservoir absorbs bursts above that.
         </p>
+        {PARAMS.dust.generationDecayRate === DUSTGEN_CHECK.parameter.generationDecayRate && DUSTGEN_CHECK.verdict === 'matches' && (
+          <p className="note" id="dust-generation-verified">
+            <strong>Verified on mainnet {fDate(DUSTGEN_CHECK.lastSample)}.</strong> {DUSTGEN_CHECK.addresses.length} registered cNIGHT holders
+            ({Math.min(...DUSTGEN_CHECK.addresses.map((a) => a.night)).toLocaleString('en-US', { maximumFractionDigits: 0 })}&ndash;{Math.max(...DUSTGEN_CHECK.addresses.map((a) => a.night)).toLocaleString('en-US', { maximumFractionDigits: 0 })} NIGHT,
+            none at its cap, no cNIGHT moved) generated {DUSTGEN_CHECK.addresses[0].observedDustPerNightPerDay.toFixed(5)} DUST per NIGHT per day
+            over {DUSTGEN_CHECK.addresses[0].spanHours} hours, read from the indexer: within {(Math.max(...DUSTGEN_CHECK.addresses.map((a) => Math.abs(a.vsParameter))) * 100).toFixed(3)}% of the parameter.
+          </p>
+        )}
 
         <h3 id="peak-day">Peaks and the peak day</h3>
         <p>

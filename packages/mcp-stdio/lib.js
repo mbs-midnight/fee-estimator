@@ -23,7 +23,7 @@ export function argsToQuery(args = {}) {
 // An /api/estimate answer (status, JSON body) -> an MCP tool result: the JSON,
 // then the page link. 400 and 422 are tool errors, so the model fixes its inputs.
 export function toolResult(status, body) {
-  const link = body.pageUrl ? `Open this estimate on the page: ${body.pageUrl}` : `Parameters and defaults: ${body.docs ?? `${SITE}/sizing.md`}`;
+  const link = body.pageUrl ? `Open this estimate on the page: ${body.pageUrl}` : `${(body.errors ?? []).join(' ')} Parameters and defaults: ${body.docs ?? `${SITE}/sizing.md`}`.trim();
   return {
     content: [{ type: 'text', text: JSON.stringify(body, null, 2) }, { type: 'text', text: link }],
     structuredContent: body,

@@ -54,7 +54,7 @@ function objectSchema(fields, status) {
 // marked deprecated. The MCP tool's input schema is built from these too.
 export function queryParameters(params, presets) {
   const parameters = apiParameters(params, presets).map((p) => ({
-    name: p.name, in: 'query', required: false,
+    name: p.name, in: 'query', required: !!p.required,
     description: `${cap(p.meaning)}.${p.name === 'tx' ? ` Types: ${presets.presets.map((x) => `\`${x.id}\``).join(', ')}; ${Object.entries(PRESET_ALIASES).map(([o, n]) => `\`${o}\` is read as \`${n}\``).join(', ')}.` : ''} Unit: ${p.unit}. Default: ${p.default.replace(/`/g, '').replace(' (see below)', ' (see sizing.md)')}.`,
     ...(p.name === 'tx' ? { style: 'form', explode: true } : {}),
     schema: { ...p.schema, ...(p.defaultValue != null ? { default: p.defaultValue } : {}) },

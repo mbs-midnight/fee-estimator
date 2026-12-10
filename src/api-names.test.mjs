@@ -25,7 +25,7 @@ const UNITLESS = new Set([
 // Responses that between them carry every field: defaults, a peak day, a scaled
 // peak (notes), warnings, a 422 and a 400.
 const URLS = [
-  '/api/estimate',
+  '/api/estimate?tx=call_typical:1000&tx=transfer_guaranteed:200',
   '/api/estimate?tx=call_light:300&tx=shielded_transfer_2:200&peakTxPerHour=600&peakHours=3&peakCountPerDay=1/14&peakDayTx=5000',
   '/api/estimate?tx=call_light:200',
   '/api/estimate?tx=call_heavy_state:5000&peakTxPerHour=2000&peakHours=2&utxoCountPerWallet=100000&priceMultiple=3',
@@ -89,10 +89,10 @@ test('old parameter names still read, are never written, and clash with the new 
   assert.equal(oldUrl.body.notes.length, 0, 'peakPerHour counts as a given peak');
   assert.match(oldUrl.body.pageUrl, /peakTxPerHour=40&peakCountPerDay=1\/7&utxoCountPerWallet=4/);
   assert.doesNotMatch(oldUrl.body.pageUrl, /peakPerHour|peaksPerDay|utxosPerWallet/);
-  const both = respond('/api/estimate?peakPerHour=40&peakTxPerHour=40');
+  const both = respond('/api/estimate?tx=call_light:300&peakPerHour=40&peakTxPerHour=40');
   assert.equal(both.status, 400);
   assert.match(both.body.errors[0], /give only peakTxPerHour/);
-  assert.match(respond('/api/estimate?peaksPerDay=x').body.errors[0], /^peaksPerDay=x:/, 'errors name the parameter as given');
+  assert.match(respond('/api/estimate?tx=call_light:300&peaksPerDay=x').body.errors[0], /^peaksPerDay=x:/, 'errors name the parameter as given');
 });
 
 test('sizing.md and the page write only the new parameter names', () => {

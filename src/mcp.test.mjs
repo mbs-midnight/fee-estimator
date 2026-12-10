@@ -168,3 +168,43 @@ test('sizing.md, llms.txt and the README link the MCP server and the package', (
   assert.deepEqual(server.remotes, [{ type: 'streamable-http', url: MCP_URL }]);
   assert.ok(server.description.length <= 100);
 });
+
+test('tx is required, with no default, in the tool schema and in openapi.json', () => {
+  assert.deepEqual(tool.inputSchema.required, ['tx']);
+  assert.equal('default' in tool.inputSchema.properties.tx, false);
+  const tx = openapiSpec(params, presets).paths['/api/estimate'].get.parameters.find((p) => p.name === 'tx');
+  assert.equal(tx.required, true);
+  assert.equal('default' in tx.schema, false);
+  assert.doesNotMatch(tx.description, /call_typical:1000/);
+  for (const [name, p] of Object.entries(tool.inputSchema.properties)) if (name !== 'tx') assert.ok('default' in p || name === 'peakDayTx', `${name} keeps its default`);
+});
+
+// A refused call: a tool error whose text tells the model to ask the user.
+function assertAsksForTx(r) {
+  assert.equal(r.isError, true);
+  assert.equal(r.structuredContent.ok, false);
+  const ask = /tx is required: ask the user which transaction types their app sends and how many of each per day/;
+  assert.match(r.structuredContent.errors[0], ask);
+  assert.match(r.content[1].text, ask);
+}
+
+test('tools/call without tx is refused, telling the model to ask the user (remote /mcp)', async () => {
+  const client = await connect(new StreamableHTTPClientTransport(new URL(`${base}/mcp`)));
+  try {
+    for (const args of [{}, { peakTxPerHour: 300, bufferPct: 10 }, { tx: [] }]) {
+      assertAsksForTx(await client.callTool({ name: TOOL_NAME, arguments: args }));
+    }
+    // Arguments left out entirely.
+    assertAsksForTx(await client.callTool({ name: TOOL_NAME }));
+  } finally { await client.close(); }
+});
+
+test('tools/call without tx is refused, telling the model to ask the user (stdio)', async () => {
+  const client = await connect(new StdioClientTransport({
+    command: process.execPath, args: [join(root, 'packages', 'mcp-stdio', 'index.js')],
+    env: { ...process.env, NIGHT_ESTIMATOR_URL: base }, stderr: 'pipe',
+  }));
+  try {
+    assertAsksForTx(await client.callTool({ name: TOOL_NAME, arguments: {} }));
+  } finally { await client.close(); }
+});

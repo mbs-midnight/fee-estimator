@@ -232,11 +232,15 @@ export default function App({ initial = null }) {
   // Keep the URL in step with the inputs (same names as /api/estimate). An
   // unedited peak is left out, so the link (and the API) apply the same rule; an
   // edited one is always written, even if it equals the default.
-  const shareQuery = toQuery({
+  const linkInputs = {
     tx: rows.map((r) => ({ presetId: r.presetId, txPerDay: r.txPerDay })),
     peakTxPerHour: peakTxEdited ? peakTxPerHour : DEFAULT_INPUTS.peakTxPerHour, peakHours, peakCountPerDay: peaksPerDay, peakDayTx,
     inflightSeconds, utxoCountPerWallet: utxosPerWallet, bufferPct, priceMultiple: mult, regime: regimeId,
-  }, PARAMS, { keep: peakTxEdited ? ['peakTxPerHour'] : [] });
+  };
+  const keep = peakTxEdited ? ['peakTxPerHour'] : [];
+  const shareQuery = toQuery(linkInputs, PARAMS, { keep });
+  // The API needs tx, so its link always carries the mix, even the default one.
+  const apiQuery = toQuery(linkInputs, PARAMS, { keep, withTx: true });
   useEffect(() => {
     const next = `${location.pathname}${shareQuery ? `?${shareQuery}` : ''}${location.hash}`;
     if (next !== `${location.pathname}${location.search}${location.hash}`) history.replaceState(history.state, '', next);
@@ -768,7 +772,7 @@ export default function App({ initial = null }) {
           <a href="/openapi.json">OpenAPI</a> ·{' '}
           <a href={MCP_README}>MCP server</a> (<code>/mcp</code>) ·{' '}
           <a href="/params.json">params.json</a> · <a href="/presets.json">presets.json</a> ·{' '}
-          <a href="/api/estimate">estimate API</a> (<a href={`/api/estimate${shareQuery ? `?${shareQuery}` : ''}`}>these inputs</a>)
+          <a href={`/api/estimate?${apiQuery}`}>estimate API (these inputs)</a>
         </p>
       </footer>
     </div>

@@ -765,6 +765,7 @@ export default function App({ initial = null }) {
         parameters. Ledger-level costs only; proving time and mempool ingest are not modeled.
         <p className="machine">
           Machine-readable: <a href="/sizing.md">sizing method (markdown)</a> · <a href="/llms.txt">llms.txt</a> ·{' '}
+          <a href="/openapi.json">OpenAPI</a> ·{' '}
           <a href="/params.json">params.json</a> · <a href="/presets.json">presets.json</a> ·{' '}
           <a href="/api/estimate">estimate API</a> (<a href={`/api/estimate${shareQuery ? `?${shareQuery}` : ''}`}>these inputs</a>)
         </p>

@@ -1,8 +1,8 @@
 // GET /api/estimate -- the estimator's answer as JSON. Same code as the page:
-// parseQuery/estimate in src/estimate.js call budget() in src/model.js, on the
+// answer() in src/estimate.js calls budget() in src/model.js, on the
 // same params.json and presets.json the page is built with. No auth.
 import { createRequire } from 'node:module';
-import { parseQuery, estimate, API_VERSION } from '../src/estimate.js';
+import { answer } from '../src/estimate.js';
 
 const require = createRequire(import.meta.url);
 const params = require('../src/params.json');
@@ -10,12 +10,9 @@ const presets = require('../src/presets.json');
 
 export function respond(url) {
   const query = new URL(url, 'https://local.invalid').searchParams;
-  const { inputs, errors, notes } = parseQuery(query, { params, presets });
-  if (errors.length) return { status: 400, body: { ok: false, errors, apiVersion: API_VERSION, docs: 'https://night-fee-estimator.vercel.app/sizing.md' } };
-  const body = estimate(inputs, { params, presets });
-  body.notes = notes;
-  if (process.env.VERCEL_GIT_COMMIT_SHA) body.commit = process.env.VERCEL_GIT_COMMIT_SHA.slice(0, 7);
-  return { status: body.ok ? 200 : 422, body };
+  const { status, body } = answer(query, { params, presets });
+  if (status !== 400 && process.env.VERCEL_GIT_COMMIT_SHA) body.commit = process.env.VERCEL_GIT_COMMIT_SHA.slice(0, 7);
+  return { status, body };
 }
 
 export default function handler(req, res) {

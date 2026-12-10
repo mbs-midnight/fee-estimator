@@ -30,7 +30,8 @@ npm run build      # dist/ for Vercel or any static host
 Start at [`/sizing.md`](https://night-fee-estimator.vercel.app/sizing.md): its
 first section says what to ask the developer, the defaults to use, the API call to
 make and what the answer must include. Then call the API, which runs the same code
-as the page:
+as the page. Its full contract, types, units and defaults included, is
+[`/openapi.json`](https://night-fee-estimator.vercel.app/openapi.json). Example:
 
 ```
 GET https://night-fee-estimator.vercel.app/api/estimate?tx=call_light:300&tx=shielded_transfer_2:200&peakTxPerHour=600&peakHours=3&peakCountPerDay=1/14&peakDayTx=5000
@@ -308,6 +309,18 @@ mainnet: proving time, in-flight concurrency and coin selection on Wallet SDK
 
 ## Changelog
 
+- **OpenAPI description and ready-made calls (December 2026).**
+  [`/openapi.json`](https://night-fee-estimator.vercel.app/openapi.json) (OpenAPI
+  3.1) is generated at build time from the same parameter and response
+  definitions as the API and `sizing.md`: every query parameter with its type,
+  unit, default and description (the old names marked deprecated), the 200, 400
+  and 422 schemas with units in the descriptions, and one example per
+  transaction type. `sizing.md` gains a "Ready-made calls" list: one URL per
+  transaction type at a typical daily volume, a mix and a peak day, each with
+  today's answer; the OpenAPI examples are the same calls. Linked from
+  `llms.txt`, `sizing.md` and the page footer. Tests check that the spec
+  validates, that its parameters are exactly what the API reads, and that its
+  schemas describe exactly the fields a sweep of real responses returns.
 - **Deploy presets split by size (December 2026).** Deploys cluster by the
   contract's initial state (bytes written), so one median swung with whichever
   contracts landed in a weekly window (10.69 -> 2.03 DUST on 2026-12-07, from 5

@@ -9,7 +9,7 @@
     "build": "vite build && node scripts/build/postbuild.mjs",
     "preview": "vite preview",
     "presets": "node scripts/derive_presets.mjs",
-    "test": "node --test src/model.test.mjs src/sizing.test.mjs src/estimate.test.mjs src/machine.test.mjs src/api-names.test.mjs src/page.test.mjs src/status.test.mjs src/copy.test.mjs src/price.test.mjs scripts/refresh/lib.test.mjs",
+    "test": "node --test src/model.test.mjs src/sizing.test.mjs src/estimate.test.mjs src/machine.test.mjs src/api-names.test.mjs src/page.test.mjs src/status.test.mjs src/openapi.test.mjs src/copy.test.mjs src/price.test.mjs scripts/refresh/lib.test.mjs",
     "netparams": "node --env-file-if-exists=.env.mainnet scripts/netparams.mjs",
     "scan": "node --env-file-if-exists=.env.mainnet scripts/scan_mainnet.mjs",
     "preflight": "node --env-file-if-exists=.env.mainnet scripts/preflight.mjs",
@@ -23,7 +23,9 @@
   },
   "devDependencies": {
     "@midnightntwrk/ledger-v9": "^1.0.2",
+    "@seriousme/openapi-schema-validator": "^2.12.0",
     "@vitejs/plugin-react": "^6.0.0",
+    "ajv": "^8.20.0",
     "vite": "^8.0.0"
   }
 }

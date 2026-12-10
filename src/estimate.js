@@ -5,6 +5,10 @@
 import { budget, feeDust, dustRates } from './model.js';
 
 export const SITE = 'https://night-fee-estimator.vercel.app';
+// The MCP server: remote at /mcp; setup for every client, and the stdio package.
+export const MCP_URL = `${SITE}/mcp`;
+export const MCP_PACKAGE = 'night-estimator-mcp';
+export const MCP_README = 'https://github.com/mbs-midnight/fee-estimator/tree/main/packages/mcp-stdio#readme';
 export const MODEL_VERSION = '3.1.0'; // bump when budget()'s method changes
 // Bump when the API's field or parameter names change. 2: every numeric name says
 // its unit (Night, Dust, Tx, Seconds, Hours, Days, Pct, Count, PerFullBlock...).

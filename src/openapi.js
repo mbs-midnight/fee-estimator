@@ -50,17 +50,9 @@ function objectSchema(fields, status) {
   return root;
 }
 
-export function openapiSpec(params, presets) {
-  const fields = responseFields(params, presets);
-  const of = (status) => fields.filter(([path, , meaning]) => {
-    const o = only(meaning);
-    if (status === 400) return IN_400.has(top(path)) && (!o || o === '400') && path !== 'notes[]';
-    if (o) return o === String(status);
-    return status === 200 || BASE.has(top(path));
-  });
-  const calls = readyMadeCalls(params, presets);
-  const strip = ({ commit, ...b }) => b; // eslint-disable-line no-unused-vars
-  const examples = () => Object.fromEntries(calls.map((c) => [c.id, { summary: c.title, description: `GET ${c.url}`, value: strip(c.body) }]));
+// The query parameters as OpenAPI parameter objects, the old names last and
+// marked deprecated. The MCP tool's input schema is built from these too.
+export function queryParameters(params, presets) {
   const parameters = apiParameters(params, presets).map((p) => ({
     name: p.name, in: 'query', required: false,
     description: `${cap(p.meaning)}.${p.name === 'tx' ? ` Types: ${presets.presets.map((x) => `\`${x.id}\``).join(', ')}; ${Object.entries(PRESET_ALIASES).map(([o, n]) => `\`${o}\` is read as \`${n}\``).join(', ')}.` : ''} Unit: ${p.unit}. Default: ${p.default.replace(/`/g, '').replace(' (see below)', ' (see sizing.md)')}.`,
@@ -72,6 +64,21 @@ export function openapiSpec(params, presets) {
   for (const [old, now] of Object.entries(ALIASES)) {
     parameters.push({ name: old, in: 'query', required: false, deprecated: true, description: `Old name of \`${now}\` (API version 1), still read. Giving both is an error (400). Unit: ${byName[now]['x-unit']}.`, schema: byName[now].schema, 'x-unit': byName[now]['x-unit'] });
   }
+  return parameters;
+}
+
+export function openapiSpec(params, presets) {
+  const fields = responseFields(params, presets);
+  const of = (status) => fields.filter(([path, , meaning]) => {
+    const o = only(meaning);
+    if (status === 400) return IN_400.has(top(path)) && (!o || o === '400') && path !== 'notes[]';
+    if (o) return o === String(status);
+    return status === 200 || BASE.has(top(path));
+  });
+  const calls = readyMadeCalls(params, presets);
+  const strip = ({ commit, ...b }) => b; // eslint-disable-line no-unused-vars
+  const examples = () => Object.fromEntries(calls.map((c) => [c.id, { summary: c.title, description: `GET ${c.url}`, value: strip(c.body) }]));
+  const parameters = queryParameters(params, presets);
   const response = (status, description, schemaName) => ({
     description,
     content: { 'application/json': { schema: { $ref: `#/components/schemas/${schemaName}` }, examples: examples() } },

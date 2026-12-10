@@ -70,8 +70,8 @@ test('"verified on mainnet" shows only for a report that meets the rule: ≥3 ad
   assert.match(render(null).replace(/<!-- -->/g, ''), /Verified on mainnet \d+ \w+ \d{4}\./);
 });
 
-test('the footer links the machine-readable files, the OpenAPI description included', () => {
+test('the footer links the machine-readable files, the OpenAPI description and the MCP server included', () => {
   const html = render(pageInitial('', { params, presets }));
   const footer = html.split('<footer')[1];
-  for (const href of ['/sizing.md', '/llms.txt', '/openapi.json', '/params.json', '/presets.json', '/api/estimate']) assert.ok(footer.includes(`href="${href}"`), href);
+  for (const href of ['/sizing.md', '/llms.txt', '/openapi.json', 'https://github.com/mbs-midnight/fee-estimator/tree/main/packages/mcp-stdio#readme', '/params.json', '/presets.json', '/api/estimate']) assert.ok(footer.includes(`href="${href}"`), href);
 });

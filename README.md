@@ -31,7 +31,9 @@ Start at [`/sizing.md`](https://night-fee-estimator.vercel.app/sizing.md): its
 first section says what to ask the developer, the defaults to use, the API call to
 make and what the answer must include. Then call the API, which runs the same code
 as the page. Its full contract, types, units and defaults included, is
-[`/openapi.json`](https://night-fee-estimator.vercel.app/openapi.json). Example:
+[`/openapi.json`](https://night-fee-estimator.vercel.app/openapi.json). The same call is an MCP tool,
+`estimate_night`, at `https://night-fee-estimator.vercel.app/mcp` (setup:
+[`packages/mcp-stdio`](packages/mcp-stdio#readme)). Example:
 
 ```
 GET https://night-fee-estimator.vercel.app/api/estimate?tx=call_light:300&tx=shielded_transfer_2:200&peakTxPerHour=600&peakHours=3&peakCountPerDay=1/14&peakDayTx=5000
@@ -309,6 +311,20 @@ mainnet: proving time, in-flight concurrency and coin selection on Wallet SDK
 
 ## Changelog
 
+- **MCP server (December 2026).** One tool, `estimate_night`, whose inputs are
+  the API's parameters with the same names, units and defaults. Its input schema
+  is built from the same parameter objects as `/openapi.json`, and its
+  description from `sizing.md`'s guide (when to use it, what to ask first).
+  - **Remote:** `https://night-fee-estimator.vercel.app/mcp` (`api/mcp.js`):
+    streamable HTTP, stateless, read-only, no auth. It runs `answer()` directly,
+    the code behind `/api/estimate`, with no HTTP hop.
+  - **Local:** `packages/mcp-stdio`, the npm package `night-estimator-mcp` (not
+    published yet). It speaks stdio and calls the public API, reading the tool
+    definition from `/mcp-tool.json`.
+  - **Registry:** `packages/mcp-stdio/server.json` is the MCP Registry entry.
+  - **Tests:** a real MCP client drives both. Over a 62-input sweep (every
+    status), the tool's answer equals `/api/estimate`'s, and the tool's schema
+    equals `openapi.json`'s parameters.
 - **OpenAPI description and ready-made calls (December 2026).**
   [`/openapi.json`](https://night-fee-estimator.vercel.app/openapi.json) (OpenAPI
   3.1) is generated at build time from the same parameter and response

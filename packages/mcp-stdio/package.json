@@ -1,0 +1,34 @@
+{
+  "name": "night-estimator-mcp",
+  "version": "0.1.0",
+  "description": "MCP server (stdio): how much NIGHT a DApp must hold so its DUST pays its users' fees on Midnight mainnet",
+  "type": "module",
+  "bin": {
+    "night-estimator-mcp": "index.js"
+  },
+  "files": [
+    "index.js",
+    "lib.js",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2"
+  },
+  "mcpName": "io.github.mbs-midnight/night-estimator",
+  "homepage": "https://night-fee-estimator.vercel.app",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mbs-midnight/fee-estimator.git",
+    "directory": "packages/mcp-stdio"
+  },
+  "keywords": [
+    "mcp",
+    "midnight",
+    "night",
+    "dust",
+    "fees"
+  ]
+}

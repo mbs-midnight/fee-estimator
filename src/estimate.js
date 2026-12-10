@@ -23,6 +23,9 @@ export function defaults(params) {
 export const NUMERIC = ['peakTxPerHour', 'peakHours', 'peakCountPerDay', 'peakDayTx', 'inflightSeconds', 'utxoCountPerWallet', 'bufferPct', 'priceMultiple'];
 // Old parameter names (API version 1, still in shared links), read but never written.
 export const ALIASES = { peakPerHour: 'peakTxPerHour', peaksPerDay: 'peakCountPerDay', utxosPerWallet: 'utxoCountPerWallet' };
+// Old transaction-type ids, still read (links and API calls made before the
+// deploy preset split into three sizes on 2026-12-10).
+export const PRESET_ALIASES = { deploy: 'deploy_medium' };
 const aliasOf = Object.fromEntries(Object.entries(ALIASES).map(([o, n]) => [n, o]));
 
 // The API's parameters, for the docs (sizing.md, llms.txt). Every query parameter
@@ -77,6 +80,7 @@ export function parseQuery(query, { params, presets }) {
     inputs.tx = [];
     for (const t of tx) {
       const m = /^([a-z0-9_]+):(.+)$/i.exec(t.trim());
+      if (m && PRESET_ALIASES[m[1]]) m[1] = PRESET_ALIASES[m[1]];
       const perDay = m ? parseNumber(m[2]) : NaN;
       if (!m || !ids.has(m[1])) errors.push(`tx=${t}: unknown transaction type; one of ${[...ids].join(', ')}`);
       else if (!Number.isFinite(perDay) || perDay < 0) errors.push(`tx=${t}: per-day count must be a number ≥ 0`);

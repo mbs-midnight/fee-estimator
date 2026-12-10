@@ -16,6 +16,11 @@ export const THRESHOLDS = {
   maxDecodeErrors: 0,
   // Weekly churn: publish new presets only past these.
   presetFeeChange: 0.02,
+  // A family thinner than this in the window that would move a preset by more
+  // than thinFamilySwing is held: the old value stays and an issue asks a person
+  // (a single unusual transaction can be the median of a handful). 2026-12-10.
+  thinFamily: 20,
+  thinFamilySwing: 0.25,
   // Daily: what counts as a material change in the live parameters.
   priceChange: 0.01,
   blockTimeChange: 0.02,           // average over the last 1,000 blocks
@@ -129,6 +134,11 @@ const fmtN = (n) => n.toLocaleString('en-US');
 //     median-fee transaction replaces the preset only if the fee, at the same
 //     price and factors, moves > presetFeeChange. A preset that was carried
 //     forward goes back to measured.
+//   A family with fewer than thinFamily members whose median would move the
+//     fee by more than thinFamilySwing is held instead: values unchanged, and a
+//     "large swing on a thin family" issue lists the samples for a person.
+//   refresh.fixed: a fixed reference (e.g. deploys, whose cost depends on each
+//     contract's initial state); never refreshed from the window.
 //   below it: the preset keeps its committed values and original source and
 //     is marked carried forward. "Missing" means zero members (not merely below
 //     the threshold); zero for missingRunsAlert consecutive
@@ -145,7 +155,7 @@ export function updatePresets(committed, rows, state, { price, factors, now, win
   }
   const prevState = state?.presets ?? {};
   const out = JSON.parse(JSON.stringify(committed));
-  const reasons = [], perPreset = [], failures = [], alerts = [], citedRows = [];
+  const reasons = [], perPreset = [], failures = [], alerts = [], citedRows = [], swings = [];
   const newState = { updatedAt: now, window, presets: {} };
   for (const p of out.presets) {
     const fam = byFamily.get(p.familyKey) ?? [];
@@ -154,6 +164,12 @@ export function updatePresets(committed, rows, state, { price, factors, now, win
     // Per-preset threshold: rare-by-nature families refresh from fewer members.
     const min = p.refresh?.minCount ?? (p.refresh?.rare ? t.minFamilyRare : t.minFamily);
     const entry = { id: p.id, family: p.familyLabel, count: n, min };
+    if (p.refresh?.fixed) {
+      entry.action = 'fixed reference (not refreshed)';
+      perPreset.push(entry);
+      newState.presets[p.id] = { missingRuns: 0, lastCount: n };
+      continue;
+    }
     if (n >= min) {
       const g = familyGate(fam, t, min);
       if (!g.pass) {
@@ -167,6 +183,21 @@ export function updatePresets(committed, rows, state, { price, factors, now, win
       const frac = Object.fromEntries(DIMS.map((d) => [d, cand.abs[d] / lim[d]]));
       const a = feeDust(p.frac, price, factors), b = feeDust(frac, price, factors);
       entry.delta = b / a - 1;
+      if (Math.abs(entry.delta) > t.presetFeeChange && n < t.thinFamily && Math.abs(entry.delta) > t.thinFamilySwing) {
+        entry.action = 'held: large swing on a thin family';
+        swings.push({
+          id: p.id, family: p.familyLabel, familyKey: p.familyKey, count: n, thinFamily: t.thinFamily, limit: t.thinFamilySwing,
+          fromDust: a, toDust: b, delta: entry.delta, window, candidate: cand.hash,
+          samples: [...fam].sort((x, y) => Number(BigInt(x.fee) - BigInt(y.fee))).map((r) => ({
+            height: r.height, time: r.time, hash: r.hash, feeDust: Number(r.fee) / 1e15,
+            feeTodayDust: feeDust(Object.fromEntries(DIMS.map((d) => [d, r.abs[d] / lim[d]])), price, factors),
+            bytes: r.bytes, bytesWritten: r.abs.bytes_written, bytesChurned: r.abs.bytes_churned,
+          })),
+        });
+        newState.presets[p.id] = { missingRuns: 0, lastCount: n, held: true };
+        perPreset.push(entry);
+        continue;
+      }
       if (Math.abs(entry.delta) > t.presetFeeChange) {
         p.source = {
           ...p.source, net: 'mainnet', height: cand.height, time: cand.time, hash: cand.hash, bytes: cand.bytes,
@@ -201,7 +232,23 @@ export function updatePresets(committed, rows, state, { price, factors, now, win
     }
     perPreset.push(entry);
   }
-  return { presets: out, changed: reasons.length > 0, reasons, perPreset, familyGate: { pass: failures.length === 0, failures }, alerts, state: newState, citedRows };
+  return { presets: out, changed: reasons.length > 0, reasons, perPreset, familyGate: { pass: failures.length === 0, failures }, alerts, swings, state: newState, citedRows };
+}
+
+// The issue for a held swing (issues.mjs opens it; one per preset, commented on
+// by later runs).
+export function swingIssue(s, run) {
+  const dust = (n) => n.toFixed(4);
+  return {
+    title: `Large swing on a thin family: ${s.id}`,
+    body: [
+      `The weekly refresh would move preset \`${s.id}\` (${s.family}) from ${dust(s.fromDust)} to ${dust(s.toDust)} DUST (${(s.delta * 100).toFixed(1)}%) at today's price and factors, from the median of only ${s.count} transactions in blocks ${fmtN(s.window[0])}–${fmtN(s.window[1])}. A family under ${s.thinFamily} members may not move a fee by more than ${s.limit * 100}% on its own.`,
+      '', '**Not published.** The preset keeps its committed value. Decide whether the new median is representative (then update the preset by hand) or keep the old one.',
+      '', "| Height | Transaction | Fee charged (DUST) | Fee at today's parameters (DUST) | Bytes | Bytes written | Bytes churned |", '|---|---|---|---|---|---|---|',
+      ...s.samples.map((r) => `| ${r.height} | \`${r.hash.slice(0, 16)}…\`${r.hash === s.candidate ? ' (median)' : ''} | ${dust(r.feeDust)} | ${dust(r.feeTodayDust)} | ${r.bytes} | ${r.bytesWritten} | ${r.bytesChurned} |`),
+      '', `Family key: \`${s.familyKey}\``, `Run: ${run}`,
+    ].join('\n'),
+  };
 }
 
 // Reminder to switch providers before the announced end date.

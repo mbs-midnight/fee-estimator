@@ -492,8 +492,8 @@
       }
     },
     {
-      "id": "deploy",
-      "label": "Contract deployment",
+      "id": "deploy_small",
+      "label": "Contract deployment, small",
       "group": "contract",
       "source": {
         "net": "mainnet",
@@ -522,37 +522,145 @@
         "bytes_written": 0.08726,
         "bytes_churned": 0.00030864
       },
-      "note": "Median-fee transaction of 5 in its family (contract deployment) in blocks 3,777,069–3,783,068.",
+      "note": "Reference small deployment: of 5 mainnet deploys writing 4,252–4,799 B of initial state (mean 4,471 B), the one closest to the mean. A deployment's fee scales with the contract's initial state.",
       "familyKey": "deploy",
       "familyLabel": "contract deployment",
       "status": {
-        "state": "measured",
-        "updatedAt": "2026-12-07T17:09:53.196Z",
+        "state": "reference",
+        "updatedAt": "2026-12-10",
         "window": [
-          3777069,
-          3783068
+          3742639,
+          3777996
         ],
         "familyCount": 5
       },
       "refresh": {
-        "minCount": 5,
-        "rare": true,
-        "rarity": {
-          "medianPer6000Blocks": 2.5,
-          "windowCounts": [
-            3,
-            5,
-            2,
-            2
-          ],
-          "windows": [
-            "l9_3740181_3746180",
-            "l9_3746181_3752180",
-            "l9_3752181_3758180",
-            "l9_3754959_3760958"
-          ],
-          "basis": "calls matched by entry points + segment (exact family key where the scan has addresses); shielded by segment where the scan has no input/output counts; other types by shape"
-        }
+        "fixed": true,
+        "size": "small",
+        "bytesWrittenRange": [
+          0,
+          10000
+        ],
+        "members": [
+          3742639,
+          3742733,
+          3749522,
+          3755976,
+          3777996
+        ]
+      }
+    },
+    {
+      "id": "deploy_medium",
+      "label": "Contract deployment, medium",
+      "group": "contract",
+      "source": {
+        "net": "mainnet",
+        "height": 3750850,
+        "hash": "b202563438675e73d6c71d458f56b20d8bb9fc453795f30008223459fad16b12",
+        "bytes": 18849,
+        "bytesWritten": 23547,
+        "kind": "ContractDeploy",
+        "class": "deploy",
+        "familySize": 3,
+        "feeSpeck": "10878717485714286",
+        "exactFeeSpeck": "10878717485714286",
+        "price": 10,
+        "factors": {
+          "read": 0.5714285714285714,
+          "compute": 0.5714285714285714,
+          "block": 0.5714285714285714,
+          "write": 2.2857142857142856
+        },
+        "time": "2026-12-05T11:16:42.001Z"
+      },
+      "frac": {
+        "read_time": 0.0018275,
+        "compute_time": 0.002722527288,
+        "block_usage": 0.018781,
+        "bytes_written": 0.47094,
+        "bytes_churned": 0.00030864
+      },
+      "note": "Reference medium deployment: of 3 mainnet deploys writing 23,077–23,547 B of initial state (mean 23,390 B), the one closest to the mean. A deployment's fee scales with the contract's initial state.",
+      "familyKey": "deploy",
+      "familyLabel": "contract deployment",
+      "status": {
+        "state": "reference",
+        "updatedAt": "2026-12-10",
+        "window": [
+          3742639,
+          3777996
+        ],
+        "familyCount": 3
+      },
+      "refresh": {
+        "fixed": true,
+        "size": "medium",
+        "bytesWrittenRange": [
+          18000,
+          28000
+        ],
+        "members": [
+          3744410,
+          3750850,
+          3752150
+        ]
+      }
+    },
+    {
+      "id": "deploy_large",
+      "label": "Contract deployment, large",
+      "group": "contract",
+      "source": {
+        "net": "mainnet",
+        "height": 3746397,
+        "hash": "f2dd5cffc84f731f9df59289ed58aa9b91dd2cb63178715ce2cce75ca43aeaa1",
+        "bytes": 24465,
+        "bytesWritten": 31314,
+        "kind": "ContractDeploy",
+        "class": "deploy",
+        "familySize": 2,
+        "feeSpeck": "14457717422514412",
+        "exactFeeSpeck": "14457717422514412",
+        "price": 10,
+        "factors": {
+          "read": 0.5712709397991649,
+          "compute": 0.5712709397991649,
+          "block": 0.5723743612050104,
+          "write": 2.2850837591966595
+        },
+        "time": "2026-12-05T03:51:24.000Z"
+      },
+      "frac": {
+        "read_time": 0.0018275,
+        "compute_time": 0.002722527288,
+        "block_usage": 0.024397,
+        "bytes_written": 0.62628,
+        "bytes_churned": 0.00030864
+      },
+      "note": "Reference large deployment: of 2 mainnet deploys writing 31,314–31,349 B of initial state (mean 31,332 B), the one closest to the mean. A deployment's fee scales with the contract's initial state.",
+      "familyKey": "deploy",
+      "familyLabel": "contract deployment",
+      "status": {
+        "state": "reference",
+        "updatedAt": "2026-12-10",
+        "window": [
+          3742639,
+          3777996
+        ],
+        "familyCount": 2
+      },
+      "refresh": {
+        "fixed": true,
+        "size": "large",
+        "bytesWrittenRange": [
+          28000,
+          null
+        ],
+        "members": [
+          3746397,
+          3751785
+        ]
       }
     }
   ],

@@ -9,6 +9,8 @@
 //           preset is pinned to a family: it updates from that family's median
 //           if the family has >= 50 members that pass the per-family gate and
 //           the fee moved > 2%; with fewer it is carried forward unchanged.
+//           A family under 20 whose median would move a fee > 25% is held
+//           (old value kept) and opens a "large swing on a thin family" issue.
 //           On any gate failure nothing is kept.
 //
 // Always writes data/scan/refresh_status.json for the workflow, which commits,
@@ -164,6 +166,7 @@ async function weekly({ tip }) {
   status.presets = u.perPreset;
   status.familyGate = u.familyGate;
   status.alerts = u.alerts;
+  status.swings = u.swings;
   writeJson('data/scan/preset_state.json', u.state);
   if (!u.familyGate.pass) { restore(); const e = new Error(`family gate failed: ${u.familyGate.failures.join('; ')}`); e.failureClass = 'gate_failed'; throw e; }
   if (u.changed) {

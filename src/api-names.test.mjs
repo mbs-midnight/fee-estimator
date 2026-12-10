@@ -101,3 +101,12 @@ test('sizing.md and the page write only the new parameter names', () => {
     assert.ok(uses.every((l) => l.startsWith('**Older parameter names.**')), `${old} only in the aliases note: ${uses[0]}`);
   }
 });
+
+test('"deploy" still reads as the medium deploy preset, and is written back as deploy_medium', () => {
+  const old = respond('/api/estimate?tx=deploy:3&tx=call_light:500');
+  const now = respond('/api/estimate?tx=deploy_medium:3&tx=call_light:500');
+  assert.equal(old.status, 200);
+  assert.deepEqual(old.body, now.body);
+  assert.match(old.body.pageUrl, /tx=deploy_medium:3/);
+  assert.equal(old.body.feePerTransaction[0].presetId, 'deploy_medium');
+});

@@ -24,7 +24,7 @@ const r2 = (n) => +n.toFixed(2);
 test('API ≡ budget() across a sweep of inputs', () => {
   const d = defaults(params);
   const mixes = [d.tx, [{ presetId: 'call_light', txPerDay: 300 }, { presetId: 'shielded_transfer_2', txPerDay: 200 }],
-    [{ presetId: 'call_heavy_state', txPerDay: 50 }], [{ presetId: 'deploy', txPerDay: 1 }, { presetId: 'call_event', txPerDay: 2500 }]];
+    [{ presetId: 'call_heavy_state', txPerDay: 50 }], [{ presetId: 'deploy_medium', txPerDay: 1 }, { presetId: 'call_event', txPerDay: 2500 }]];
   let ok = 0, invalid = 0;
   for (const tx of mixes) for (const peaksPerDay of [1 / 14, 1 / 7, 1, 3]) for (const share of [0.2, 0.8]) for (const peakHours of [1, 3])
     for (const dayFill of [null, 0.5, 1.2]) for (const bufferPct of [0, 25]) for (const priceMultiple of [1, 3]) for (const regime of ['write', 'block'])

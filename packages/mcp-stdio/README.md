@@ -7,11 +7,13 @@ pays its users' fees on Midnight mainnet?
 It has one tool, **`estimate_night`**. Its inputs are the API's parameters, with
 the same names, units and defaults ([`/openapi.json`](https://night-fee-estimator.vercel.app/openapi.json)):
 
-- `tx`: a list of `"<type>:<per day>"` entries, such as `["call_typical:1000", "shielded_transfer_2:200"]`.
+- `tx` (required): a list of `"<type>:<per day>"` entries, such as `["call_typical:1000", "shielded_transfer_2:200"]`.
 - `peakTxPerHour`, `peakHours`, `peakCountPerDay` (a fraction such as `"1/7"` is fine), `peakDayTx`.
 - `inflightSeconds`, `utxoCountPerWallet`, `bufferPct`, `priceMultiple`, `regime`.
 
-Every input is optional. The tool returns the
+`tx` has no default: without it, the tool returns an error telling the model to
+ask the user which transaction types the app sends and how many of each per day.
+Every other input is optional. The tool returns the
 [`/api/estimate`](https://night-fee-estimator.vercel.app/sizing.md) JSON, which
 includes `pageUrl`, a link to the same estimate on the page. Its description tells
 the model what to ask the user first.

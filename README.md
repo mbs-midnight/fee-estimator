@@ -39,8 +39,9 @@ as the page. Its full contract, types, units and defaults included, is
 GET https://night-fee-estimator.vercel.app/api/estimate?tx=call_light:300&tx=shielded_transfer_2:200&peakTxPerHour=600&peakHours=3&peakCountPerDay=1/14&peakDayTx=5000
 ```
 
-`tx=<type>:<per day>` repeats, one per transaction type (the ids in
-`src/presets.json`); `peakTxPerHour`, `peakHours`, `peakCountPerDay` (a fraction
+`tx=<type>:<per day>` is required and repeats, one per transaction type (the ids in
+`src/presets.json`); without it the API answers 400 and says to ask the user.
+`peakTxPerHour`, `peakHours`, `peakCountPerDay` (a fraction
 such as `1/14` works), `peakDayTx`, `inflightSeconds`, `utxoCountPerWallet`,
 `bufferPct`, `priceMultiple` and `regime` are optional, with the page's defaults.
 The old names `peakPerHour`, `peaksPerDay` and `utxosPerWallet` are still read. If
@@ -311,6 +312,17 @@ mainnet: proving time, in-flight concurrency and coin selection on Wallet SDK
 
 ## Changelog
 
+- **`tx` is required by the API and the MCP tool (December 2026).** There's no
+  sensible default volume, so the default mix (1,000 typical calls and 200
+  transfers a day) no longer stands in for a missing answer. `GET /api/estimate`
+  without `tx` answers 400: "tx is required: ask the user which transaction
+  types their app sends and how many of each per day…".
+  - **MCP:** `estimate_night` without `tx` (or with an empty list) returns that
+    same message as a tool error.
+  - **Schemas:** `tx` is `required` with no `default` in the tool's input schema
+    and in `openapi.json`.
+  - **Page:** only the page keeps its default mix. Its "estimate API" footer
+    link always carries the mix.
 - **MCP server (December 2026).** One tool, `estimate_night`, whose inputs are
   the API's parameters with the same names, units and defaults. Its input schema
   is built from the same parameter objects as `/openapi.json`, and its

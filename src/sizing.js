@@ -39,7 +39,7 @@ export function readyMadeCalls(params, presets) {
   });
 }
 export const exampleInputs = (params, ex) => ({ ...defaults(params), ...ex.inputs });
-export const apiUrl = (params, inputs) => { const q = toQuery(inputs, params); return `${SITE}/api/estimate${q ? `?${q}` : ''}`; };
+export const apiUrl = (params, inputs) => { const q = toQuery(inputs, params, { withTx: true }); return `${SITE}/api/estimate${q ? `?${q}` : ''}`; };
 const peaksText = (k) => (k >= 1 ? `${k} peak${k === 1 ? '' : 's'} per day` : `1 peak every ${+(1 / k).toFixed(2)} days`);
 
 // Every field /api/estimate can return, with its unit. Numeric names carry their
@@ -149,12 +149,11 @@ export function exampleOutputs(b, bufferPct) {
 // description (src/mcp.js). `brief` is the question as the tool states it.
 export const GUIDE_WHEN = "A developer asks how much NIGHT their DApp must hold so the DUST it generates pays their users' fees on Midnight mainnet.";
 export function guideQuestions(params, presets) {
-  const d = defaults(params);
   return [
     { ask: "Does the app pay its users' fees (sponsor DUST)?", brief: 'default yes; if not, size only the transactions the app sends itself',
       detail: "Default: yes. If not, each user's wallet pays its own fees and the app needs NIGHT only for the transactions it sends itself; size those." },
-    { ask: 'Which transaction types, and how many of each per day?', brief: `one tx entry per type; default type \`call_typical\`; there is no sensible default volume, so ask`,
-      detail: `One \`tx=<type>:<per day>\` per type. Types: ${presets.presets.map((p) => `\`${p.id}\` (${p.label.toLowerCase()})`).join(', ')}. Default type when unknown: \`call_typical\`. ${Object.entries(PRESET_ALIASES).map(([o, n]) => `\`${o}\` is still read as \`${n}\``).join('; ')}. Volume: ask; there is no sensible default. (Without any \`tx\`, the API uses ${d.tx.map((t) => `${int(t.txPerDay)} \`${t.presetId}\``).join(' + ')} per day, only so it shows something.)` },
+    { ask: 'Which transaction types, and how many of each per day?', brief: `one tx entry per type, required; default type \`call_typical\` when they don't know the type, but there is no default volume, so ask`,
+      detail: `One \`tx=<type>:<per day>\` per type. Types: ${presets.presets.map((p) => `\`${p.id}\` (${p.label.toLowerCase()})`).join(', ')}. Default type when unknown: \`call_typical\`. ${Object.entries(PRESET_ALIASES).map(([o, n]) => `\`${o}\` is still read as \`${n}\``).join('; ')}. Volume: ask; there is no sensible default. \`tx\` is required: without it the API answers 400 and asks for it.` },
     { ask: 'How busy is the busiest hour, for how long, and how often?', brief: '`peakTxPerHour`, `peakHours`, `peakCountPerDay`, part of the daily totals; default: leave them out',
       detail: '`peakTxPerHour`, `peakHours`, `peakCountPerDay`. Peak transactions are part of the daily totals, not extra. Default: leave them out (see below).' },
     { ask: 'Does activity stay high for the rest of the day around the peak?', brief: 'if so, `peakDayTx`; default: leave it out',
@@ -183,7 +182,7 @@ ${guideQuestions(params, presets).map((q, k) => `${k + 1}. **${q.ask}** ${q.deta
 
 ### The API
 
-\`GET ${SITE}/api/estimate\`, no auth, CORS open, cached 5 minutes. Every parameter is optional:
+\`GET ${SITE}/api/estimate\`, no auth, CORS open, cached 5 minutes. \`tx\` is required; every other parameter is optional:
 
 | Parameter | Meaning | Unit | Default |
 |---|---|---|---|
@@ -307,7 +306,7 @@ Read ${SITE}/sizing.md first: its first section says what to ask the developer, 
 
 ## API
 
-- [GET /api/estimate](${apiUrl(params, exampleInputs(params, EXAMPLES[1]))}): the estimate as JSON, same code as the page. No auth, CORS open. Parameters (all optional): ${apiParameters(params, presets).map((x) => `${x.name} (default ${x.default.replace(/`/g, '')})`).join('; ')}. Every numeric response field's name says its unit (e.g. \`constraints.nightForDailyBurn\` is NIGHT, \`dailyDustBurn\` DUST per day). Older names peakPerHour, peaksPerDay and utxosPerWallet are still read. The parameter and response-field tables and what to ask first are in sizing.md.
+- [GET /api/estimate](${apiUrl(params, exampleInputs(params, EXAMPLES[1]))}): the estimate as JSON, same code as the page. No auth, CORS open. Parameters (tx required, the rest optional): ${apiParameters(params, presets).map((x) => (x.required ? `${x.name} (required, no default)` : `${x.name} (default ${x.default.replace(/`/g, '')})`)).join('; ')}. Every numeric response field's name says its unit (e.g. \`constraints.nightForDailyBurn\` is NIGHT, \`dailyDustBurn\` DUST per day). Older names peakPerHour, peaksPerDay and utxosPerWallet are still read. The parameter and response-field tables and what to ask first are in sizing.md.
 
 ## Docs
 

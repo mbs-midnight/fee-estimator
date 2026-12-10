@@ -51,9 +51,9 @@ test('a link with inconsistent inputs opens with the error and greyed results, l
   assert.match(html, /class="field-error" role="alert">Your peaks add up to more transactions than your daily total\./);
 });
 
-test('page = API when the peak is given, when it fits, and with no inputs', () => {
+test('page = API when the peak is given, when it fits, and with no inputs (the API given the page\'s default mix)', () => {
   for (const search of ['?tx=call_light:200&peakTxPerHour=20', '?tx=call_light:2000', '?tx=call_light:200&peakHours=1&peakCountPerDay=1/7', '?tx=call_light:200&peakPerHour=20&peaksPerDay=1/7&utxosPerWallet=4', '']) {
-    const { body } = respond(`/api/estimate${search}`);
+    const { body } = respond(`/api/estimate${search || '?tx=call_typical:1000&tx=transfer_guaranteed:200'}`);
     const p = page(search);
     assert.equal(p.night, body.recommendedNight, search);
     assert.equal(p.peakTxPerHour, body.inputs.peakTxPerHour, search);
@@ -73,5 +73,5 @@ test('"verified on mainnet" shows only for a report that meets the rule: ≥3 ad
 test('the footer links the machine-readable files, the OpenAPI description and the MCP server included', () => {
   const html = render(pageInitial('', { params, presets }));
   const footer = html.split('<footer')[1];
-  for (const href of ['/sizing.md', '/llms.txt', '/openapi.json', 'https://github.com/mbs-midnight/fee-estimator/tree/main/packages/mcp-stdio#readme', '/params.json', '/presets.json', '/api/estimate']) assert.ok(footer.includes(`href="${href}"`), href);
+  for (const href of ['/sizing.md', '/llms.txt', '/openapi.json', 'https://github.com/mbs-midnight/fee-estimator/tree/main/packages/mcp-stdio#readme', '/params.json', '/presets.json', '/api/estimate?tx=call_typical:1000&amp;tx=transfer_guaranteed:200']) assert.ok(footer.includes(`href="${href}"`), href);
 });

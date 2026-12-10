@@ -21,7 +21,7 @@ export function estimateNightTool(params, presets) {
     name: TOOL_NAME,
     title: 'Estimate the NIGHT to hold for sponsored DUST fees',
     description: toolDescription(params, presets),
-    inputSchema: { type: 'object', properties, additionalProperties: false },
+    inputSchema: { type: 'object', properties, required: queryParameters(params, presets).filter((p) => p.required).map((p) => p.name), additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
   };
 }

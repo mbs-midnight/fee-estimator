@@ -51,7 +51,7 @@ test('built sizing.md lists every API parameter with its default, matching the p
 
 test('built llms.txt carries the API with every parameter, and points to sizing.md', () => {
   assert.match(llms, /https:\/\/night-fee-estimator\.vercel\.app\/api\/estimate\?tx=/);
-  for (const p of apiParameters(params, presets)) assert.ok(llms.includes(`${p.name} (default`), p.name);
+  for (const p of apiParameters(params, presets)) assert.ok(llms.includes(p.required ? `${p.name} (required, no default)` : `${p.name} (default`), p.name);
   assert.match(llms, /## For AI assistants[\s\S]*sizing\.md/);
 });
 

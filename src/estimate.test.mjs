@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { budget } from './model.js';
-import { defaults, parseQuery, toQuery } from './estimate.js';
+import { defaults, parseQuery, toQuery, pageInitial } from './estimate.js';
 import { sizingMarkdown, EXAMPLES, exampleInputs, apiUrl, num } from './sizing.js';
 import handler, { respond } from '../api/estimate.js';
 
@@ -10,7 +10,7 @@ const params = JSON.parse(readFileSync(new URL('./params.json', import.meta.url)
 const presets = JSON.parse(readFileSync(new URL('./presets.json', import.meta.url), 'utf8'));
 const by = Object.fromEntries(presets.presets.map((p) => [p.id, p]));
 const ctx = { params, presets };
-const api = (inputs) => respond(`/api/estimate?${toQuery(inputs, params)}`);
+const api = (inputs) => respond(`/api/estimate?${toQuery(inputs, params, { withTx: true })}`);
 
 // budget() called directly, without estimate.js, for the same inputs.
 const direct = (i) => budget({
@@ -60,8 +60,20 @@ test('API ≡ budget() across a sweep of inputs', () => {
   assert.ok(ok > 1000 && invalid > 50, `ok ${ok}, invalid ${invalid}`);
 });
 
-test('API: defaults are the page defaults; inputs, parameters and version are echoed', () => {
-  const { status, body } = respond('/api/estimate');
+test('API: no tx is refused with a 400 that says to ask for the types and daily counts', () => {
+  for (const url of ['/api/estimate', '/api/estimate?peakTxPerHour=300&bufferPct=10']) {
+    const { status, body } = respond(url);
+    assert.equal(status, 400, url);
+    assert.equal(body.ok, false);
+    assert.match(body.errors[0], /^tx is required: ask the user which transaction types their app sends and how many of each per day/);
+    for (const p of presets.presets) assert.ok(body.errors[0].includes(p.id), p.id);
+  }
+  // The page alone keeps its default mix.
+  assert.deepEqual(pageInitial('?bufferPct=10', ctx).tx, defaults(params).tx);
+});
+
+test('API: other defaults are the page defaults; inputs, parameters and version are echoed', () => {
+  const { status, body } = respond('/api/estimate?tx=call_typical:1000&tx=transfer_guaranteed:200');
   assert.equal(status, 200);
   const d = defaults(params);
   assert.deepEqual(body.inputs.tx.map(({ presetId, txPerDay }) => ({ presetId, txPerDay })), d.tx);

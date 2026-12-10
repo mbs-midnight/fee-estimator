@@ -44,7 +44,7 @@ export function apiParameters(params, presets) {
   const ids = [...(presets ? presets.presets.map((p) => p.id) : []), ...Object.keys(PRESET_ALIASES)];
   const txPattern = ids.length ? `^(${ids.join('|')}):\\d+(\\.\\d+)?(/\\d+(\\.\\d+)?)?$` : '^[a-z0-9_]+:.+$';
   return [
-    { name: 'tx', meaning: 'one transaction type and its count per day, `<type>:<per day>`; repeat for each type', default: d.tx.map((t) => `\`${t.presetId}:${t.txPerDay}\``).join(' + '), unit: 'type:tx/day', defaultValue: d.tx.map((t) => `${t.presetId}:${t.txPerDay}`), schema: { type: 'array', items: { type: 'string', pattern: txPattern }, minItems: 1 } },
+    { name: 'tx', meaning: 'one transaction type and its count per day, `<type>:<per day>`; repeat for each type', default: 'none: required (ask the user which types and how many per day)', required: true, unit: 'type:tx/day', defaultValue: null, schema: { type: 'array', items: { type: 'string', pattern: txPattern }, minItems: 1 } },
     { name: 'peakTxPerHour', meaning: 'transactions per hour at the peak (part of the daily totals, not extra)', default: `${d.peakTxPerHour}, scaled down when that is more than the daily total (see below)`, unit: 'tx/h', defaultValue: d.peakTxPerHour, schema: numberOrFraction() },
     { name: 'peakHours', meaning: 'how long a peak lasts, hours', default: String(d.peakHours), unit: 'hours', defaultValue: d.peakHours, schema: numberOrFraction() },
     { name: 'peakCountPerDay', meaning: 'how many peaks a day; a fraction such as `1/7` for weekly', default: String(d.peakCountPerDay), unit: 'peaks/day', defaultValue: d.peakCountPerDay, schema: numberOrFraction() },
@@ -81,12 +81,18 @@ const parseNumber = (s) => {
   return n;
 };
 
+// The API and the MCP tool need tx: there is no sensible default volume, so the
+// caller must ask. (The page alone falls back to its default mix.)
+export const txRequiredMessage = (presets) => `tx is required: ask the user which transaction types their app sends and how many of each per day, then give one tx=<type>:<per day> per type (for example tx=call_typical:1000). Types: ${presets.presets.map((p) => p.id).join(', ')}. There is no default.`;
+
 // query: URLSearchParams (or anything with getAll/get). Returns { inputs, errors }.
-export function parseQuery(query, { params, presets }) {
+// requireTx: the API's rule (no tx is an error); the page passes false.
+export function parseQuery(query, { params, presets }, { requireTx = false } = {}) {
   const d = defaults(params), errors = [];
   const ids = new Set(presets.presets.map((p) => p.id));
   const inputs = { ...d };
   const tx = query.getAll('tx');
+  if (!tx.length && requireTx) errors.push(txRequiredMessage(presets));
   if (tx.length) {
     inputs.tx = [];
     for (const t of tx) {
@@ -129,11 +135,11 @@ export function parseQuery(query, { params, presets }) {
 
 // The query string for a set of inputs, omitting values equal to the defaults
 // unless listed in keep. tx pairs are always written unless they equal the
-// default mix.
-export function toQuery(inputs, params, { keep = [] } = {}) {
+// page's default mix; withTx writes them anyway (API links, which need tx).
+export function toQuery(inputs, params, { keep = [], withTx = false } = {}) {
   const d = defaults(params), q = new URLSearchParams();
   const sameTx = JSON.stringify(inputs.tx) === JSON.stringify(d.tx);
-  if (!sameTx) for (const t of inputs.tx) q.append('tx', `${t.presetId}:${+t.txPerDay.toPrecision(12)}`);
+  if (!sameTx || withTx) for (const t of inputs.tx) q.append('tx', `${t.presetId}:${+t.txPerDay.toPrecision(12)}`);
   for (const k of NUMERIC) {
     const v = inputs[k];
     if (!keep.includes(k) && (v === d[k] || (v == null && d[k] == null))) continue;
@@ -223,7 +229,7 @@ export function estimate(inputs, { params, presets }) {
 // The API's answer for a query (URLSearchParams): HTTP status and JSON body. Used
 // by GET /api/estimate, the MCP tool, and the examples in sizing.md and openapi.json.
 export function answer(query, ctx) {
-  const { inputs, errors, notes } = parseQuery(query, ctx);
+  const { inputs, errors, notes } = parseQuery(query, ctx, { requireTx: true });
   if (errors.length) return { status: 400, body: { ok: false, errors, apiVersion: API_VERSION, docs: `${SITE}/sizing.md` } };
   const body = estimate(inputs, ctx);
   body.notes = notes;

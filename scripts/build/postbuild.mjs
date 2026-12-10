@@ -1,5 +1,5 @@
 // postbuild.mjs -- after `vite build`: pre-render the page's first frame into
-// dist/index.html, and write /llms.txt, /sizing.md, /openapi.json, /params.json, /presets.json.
+// dist/index.html, and write /llms.txt, /sizing.md, /openapi.json, /mcp-tool.json, /params.json, /presets.json.
 import { build } from 'vite';
 import { readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -18,4 +18,4 @@ writeFileSync(join(dist, 'index.html'), html.replace(marker, `<div id="root">${r
 rmSync(ssrOut, { recursive: true, force: true });
 
 writeMachineFiles(root, dist);
-console.log('postbuild: pre-rendered index.html; wrote llms.txt, sizing.md, openapi.json, params.json, presets.json');
+console.log('postbuild: pre-rendered index.html; wrote llms.txt, sizing.md, openapi.json, mcp-tool.json, params.json, presets.json');

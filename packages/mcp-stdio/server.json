@@ -1,0 +1,29 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.mbs-midnight/night-estimator",
+  "title": "NIGHT Estimator",
+  "description": "How much NIGHT a DApp must hold so its DUST pays its users' fees on Midnight mainnet.",
+  "repository": {
+    "url": "https://github.com/mbs-midnight/fee-estimator",
+    "source": "github",
+    "subfolder": "packages/mcp-stdio"
+  },
+  "websiteUrl": "https://night-fee-estimator.vercel.app",
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "night-estimator-mcp",
+      "version": "0.1.0",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://night-fee-estimator.vercel.app/mcp"
+    }
+  ]
+}

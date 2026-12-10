@@ -3,7 +3,7 @@
 // the text, the formulas' constants and the worked example can't drift from the page.
 import { budget, feeDust, dustRates, blocksToMultiply } from './model.js';
 
-import { SITE, defaults, toQuery, budgetInput, estimate, apiParameters, scaledPeak, ALIASES, API_VERSION, PRESET_ALIASES, answer } from './estimate.js';
+import { SITE, MCP_URL, MCP_PACKAGE, MCP_README, defaults, toQuery, budgetInput, estimate, apiParameters, scaledPeak, ALIASES, API_VERSION, PRESET_ALIASES, answer } from './estimate.js';
 import { deployScaleLine } from './copy.js';
 export { SITE };
 
@@ -145,6 +145,25 @@ export function exampleOutputs(b, bufferPct) {
   ];
 }
 
+// The guide's opening and questions, shared by sizing.md and the MCP tool's
+// description (src/mcp.js). `brief` is the question as the tool states it.
+export const GUIDE_WHEN = "A developer asks how much NIGHT their DApp must hold so the DUST it generates pays their users' fees on Midnight mainnet.";
+export function guideQuestions(params, presets) {
+  const d = defaults(params);
+  return [
+    { ask: "Does the app pay its users' fees (sponsor DUST)?", brief: 'default yes; if not, size only the transactions the app sends itself',
+      detail: "Default: yes. If not, each user's wallet pays its own fees and the app needs NIGHT only for the transactions it sends itself; size those." },
+    { ask: 'Which transaction types, and how many of each per day?', brief: `one tx entry per type; default type \`call_typical\`; there is no sensible default volume, so ask`,
+      detail: `One \`tx=<type>:<per day>\` per type. Types: ${presets.presets.map((p) => `\`${p.id}\` (${p.label.toLowerCase()})`).join(', ')}. Default type when unknown: \`call_typical\`. ${Object.entries(PRESET_ALIASES).map(([o, n]) => `\`${o}\` is still read as \`${n}\``).join('; ')}. Volume: ask; there is no sensible default. (Without any \`tx\`, the API uses ${d.tx.map((t) => `${int(t.txPerDay)} \`${t.presetId}\``).join(' + ')} per day, only so it shows something.)` },
+    { ask: 'How busy is the busiest hour, for how long, and how often?', brief: '`peakTxPerHour`, `peakHours`, `peakCountPerDay`, part of the daily totals; default: leave them out',
+      detail: '`peakTxPerHour`, `peakHours`, `peakCountPerDay`. Peak transactions are part of the daily totals, not extra. Default: leave them out (see below).' },
+    { ask: 'Does activity stay high for the rest of the day around the peak?', brief: 'if so, `peakDayTx`; default: leave it out',
+      detail: 'If so, `peakDayTx`: every transaction that day, the peak included. Default: leave it out.' },
+    { ask: 'Anything else they know:', brief: 'seconds in flight, NIGHT UTXOs per wallet, the buffer, a fee-spike scenario; default: leave them out',
+      detail: 'seconds in flight, NIGHT UTXOs per wallet, the buffer, a fee-spike scenario. Default: leave them out.' },
+  ];
+}
+
 export function sizingMarkdown(params, presets) {
   const { capPerNight, perNightPerDay, timeToCapS } = dustRates(params.dust);
   const d = defaults(params), ctx = { params, presets };
@@ -158,13 +177,9 @@ export function sizingMarkdown(params, presets) {
 
 ## Answering this question (for AI assistants)
 
-A developer asks how much NIGHT their DApp must hold so the DUST it generates pays their users' fees on Midnight mainnet. Don't compute it by hand: call \`GET ${SITE}/api/estimate\`, which runs the same code as the page at ${SITE}/, so every assistant gives the same answer. Ask these, in order; where the developer doesn't know, use the default and say you did.
+${GUIDE_WHEN} Don't compute it by hand: call \`GET ${SITE}/api/estimate\`, which runs the same code as the page at ${SITE}/, so every assistant gives the same answer. Ask these, in order; where the developer doesn't know, use the default and say you did.
 
-1. **Does the app pay its users' fees (sponsor DUST)?** Default: yes. If not, each user's wallet pays its own fees and the app needs NIGHT only for the transactions it sends itself; size those.
-2. **Which transaction types, and how many of each per day?** One \`tx=<type>:<per day>\` per type. Types: ${presets.presets.map((p) => `\`${p.id}\` (${p.label.toLowerCase()})`).join(', ')}. Default type when unknown: \`call_typical\`. ${Object.entries(PRESET_ALIASES).map(([o, n]) => `\`${o}\` is still read as \`${n}\``).join('; ')}. Volume: ask; there is no sensible default. (Without any \`tx\`, the API uses ${d.tx.map((t) => `${int(t.txPerDay)} \`${t.presetId}\``).join(' + ')} per day, only so it shows something.)
-3. **How busy is the busiest hour, for how long, and how often?** \`peakTxPerHour\`, \`peakHours\`, \`peakCountPerDay\`. Peak transactions are part of the daily totals, not extra. Default: leave them out (see below).
-4. **Does activity stay high for the rest of the day around the peak?** If so, \`peakDayTx\`: every transaction that day, the peak included. Default: leave it out.
-5. **Anything else they know:** seconds in flight, NIGHT UTXOs per wallet, the buffer, a fee-spike scenario. Default: leave them out.
+${guideQuestions(params, presets).map((q, k) => `${k + 1}. **${q.ask}** ${q.detail}`).join('\n')}
 
 ### The API
 
@@ -183,6 +198,8 @@ Example (worked example 2 below): ${apiUrl(params, ex2)}
 Unreadable inputs: HTTP 400 listing every problem. Inconsistent peak inputs: HTTP 422 with the reason.
 
 The full contract, with every parameter's type, unit and default and the response schema: ${SITE}/openapi.json (OpenAPI 3.1).
+
+**MCP.** The same call as an MCP tool, \`estimate_night\`, with the same parameters, names, units and defaults: remote at ${MCP_URL} (streamable HTTP, no auth, read-only), or locally over stdio with the npm package \`${MCP_PACKAGE}\`. Setup for Claude, Cursor and ChatGPT: ${MCP_README}
 
 ### Ready-made calls
 
@@ -296,6 +313,11 @@ Read ${SITE}/sizing.md first: its first section says what to ask the developer, 
 
 - [Sizing method](${SITE}/sizing.md): how to answer, the constraints and formulas with units, the current parameters, ready-made calls and worked examples, in markdown.
 - [OpenAPI 3.1](${SITE}/openapi.json): every parameter with its type, unit and default, the response schema for 200, 400 and 422, and one example per transaction type.
+
+## MCP
+
+- [Remote MCP server](${MCP_URL}): streamable HTTP, no auth, read-only. One tool, \`estimate_night\`, with the API's parameters; it runs the same code as /api/estimate.
+- [${MCP_PACKAGE}](${MCP_README}): the same tool over stdio for local clients, calling the public API. Setup for Claude Desktop, Claude Code, Cursor, claude.ai and ChatGPT.
 
 ## Data
 

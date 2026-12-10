@@ -5,7 +5,7 @@ import { HEARTBEAT_URL, banner as bannerFor, stampText, calibrationLine } from '
 import { switchHistory, fullBlockPhrase, mainnetToday, DIM_LABEL, deployScaleLine } from './copy.js';
 import { EXAMPLE_NIGHT_USD, fetchNightUsd } from './price.js';
 import LOCAL from './local_measurements.json';
-import { defaults as defaultInputs, toQuery, defaultPeak } from './estimate.js';
+import { defaults as defaultInputs, toQuery, defaultPeak, MCP_README } from './estimate.js';
 import DUSTGEN_CHECK from '../data/dust_generation_check.json';
 import {
   budget, feeDust, feeAnatomy, priceMultiplier, blocksToMultiply, clampFactors,
@@ -766,6 +766,7 @@ export default function App({ initial = null }) {
         <p className="machine">
           Machine-readable: <a href="/sizing.md">sizing method (markdown)</a> · <a href="/llms.txt">llms.txt</a> ·{' '}
           <a href="/openapi.json">OpenAPI</a> ·{' '}
+          <a href={MCP_README}>MCP server</a> (<code>/mcp</code>) ·{' '}
           <a href="/params.json">params.json</a> · <a href="/presets.json">presets.json</a> ·{' '}
           <a href="/api/estimate">estimate API</a> (<a href={`/api/estimate${shareQuery ? `?${shareQuery}` : ''}`}>these inputs</a>)
         </p>

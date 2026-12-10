@@ -308,6 +308,21 @@ mainnet: proving time, in-flight concurrency and coin selection on Wallet SDK
 
 ## Changelog
 
+- **Deploy presets split by size (December 2026).** Deploys cluster by the
+  contract's initial state (bytes written), so one median swung with whichever
+  contracts landed in a weekly window (10.69 -> 2.03 DUST on 2026-12-07, from 5
+  deploys). The single `deploy` preset is now three fixed references, each the
+  real mainnet deploy closest to its cluster's mean: `deploy_small` (~4.4 KB,
+  ~2.0 DUST), `deploy_medium` (~23.5 KB, ~10.9 DUST) and `deploy_large` (~31.3 KB,
+  ~14.5 DUST), built by `scripts/deploy_reference.mjs` from
+  `data/deploys_l9.jsonl`. The weekly refresh leaves them alone. **`deploy` is
+  kept as an alias for `deploy_medium`**: `tx=deploy:N` in links and API calls
+  still works (and is written back as `deploy_medium`).
+- **Weekly refresh: thin families can't swing a preset (December 2026).** A
+  family with fewer than 20 transactions in the window whose median would move a
+  preset's fee by more than 25% is held: the preset keeps its value and a "Large
+  swing on a thin family" issue lists the samples for a person to decide.
+
 - **API version 2 (December 2026).** Every numeric field in `/api/estimate`'s
   response names its unit, so a reader can't take `constraints.dailyBurn` (NIGHT
   needed) for DUST burned per day. Renamed: `constraints.dailyBurn`,

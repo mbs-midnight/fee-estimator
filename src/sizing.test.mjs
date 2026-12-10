@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { budget } from './model.js';
+import { budget, feeDust } from './model.js';
 import { sizingMarkdown, llmsTxt, EXAMPLES, exampleInputs, num } from './sizing.js';
 
 const params = JSON.parse(readFileSync(new URL('./params.json', import.meta.url), 'utf8'));
@@ -62,4 +62,25 @@ test('sizing.md and llms.txt carry the current parameters and their date', () =>
 
 test('sizing.md stays generic', () => {
   assert.doesNotMatch(md + llmsTxt(params), /payroll|payday|employee|salar/i);
+});
+
+test('deploys: three fixed sizes, the scale line in sizing.md, each source the deploy closest to its cluster mean', async () => {
+  const { deployClusters } = await import('../scripts/deploy_reference.mjs');
+  const rows = readFileSync(new URL('../data/deploys_l9.jsonl', import.meta.url), 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  const { clusters, unassigned } = deployClusters(rows);
+  const deploys = presets.presets.filter((p) => p.id.startsWith('deploy'));
+  assert.deepEqual(deploys.map((p) => p.id), ['deploy_small', 'deploy_medium', 'deploy_large']);
+  for (const p of deploys) {
+    assert.equal(p.refresh.fixed, true, p.id);
+    const c = clusters.find((x) => x.id === p.id);
+    assert.equal(p.source.hash, c.source.hash, p.id);
+    const others = c.members.map((r) => Math.abs(r.abs.bytes_written - c.mean));
+    assert.equal(Math.abs(p.source.bytesWritten - c.mean), Math.min(...others), `${p.id} is closest to its mean`);
+  }
+  const f = params.scenarios.find((s) => s.current).factors;
+  const fee = (id) => feeDust(deploys.find((p) => p.id === id).frac, params.overallPrice, f);
+  assert.ok(Math.abs(fee('deploy_small') - 2) < 0.3 && Math.abs(fee('deploy_medium') - 11) < 0.5 && Math.abs(fee('deploy_large') - 14.5) < 0.3);
+  assert.deepEqual(unassigned.map((r) => r.height), [3753693], 'the one 13 KB deploy sits between clusters');
+  assert.match(md, /Deploy cost scales with the contract's initial state \(bytes written\): small \(~4\.4 KB\) about 2\.0 DUST, medium \(~23\.5 KB\) about 10\.9 DUST, large \(~31\.3 KB\) about 14\.5 DUST\./);
+  assert.match(md, /`deploy` is still read as `deploy_medium`/);
 });

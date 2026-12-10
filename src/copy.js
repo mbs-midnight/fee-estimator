@@ -65,3 +65,12 @@ export function mainnetToday({ params, presets, heartbeat, feeDust, clampFactors
     source: live ? 'heartbeat' : 'build',
   };
 }
+
+// One line on deploy sizes (page and sizing.md): a deployment pays for the
+// contract's whole initial state, so the three reference sizes differ by ~7x.
+export function deployScaleLine(presets, fee) {
+  const sizes = presets.filter((p) => p.id.startsWith('deploy_'));
+  if (!sizes.length) return null;
+  const kb = (b) => (b / 1000).toFixed(1);
+  return `Deploy cost scales with the contract's initial state (bytes written): ${sizes.map((p) => `${p.id.replace('deploy_', '')} (~${kb(p.source.bytesWritten)} KB) about ${fee(p).toFixed(1)} DUST`).join(', ')}.`;
+}

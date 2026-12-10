@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import presetsData from './presets.json';
 import PARAMS from './params.json';
 import { HEARTBEAT_URL, banner as bannerFor, stampText, calibrationLine } from './status.js';
-import { switchHistory, fullBlockPhrase, mainnetToday, DIM_LABEL } from './copy.js';
+import { switchHistory, fullBlockPhrase, mainnetToday, DIM_LABEL, deployScaleLine } from './copy.js';
 import { EXAMPLE_NIGHT_USD, fetchNightUsd } from './price.js';
 import LOCAL from './local_measurements.json';
 import { defaults as defaultInputs, toQuery, defaultPeak } from './estimate.js';
@@ -141,6 +141,8 @@ const See = ({ to, children }) => <a href={`#${to}`}>{children}</a>;
 // parser as /api/estimate), else the defaults; the URL follows every change, so a
 // link reproduces the page. The pre-rendered build always uses the defaults.
 const DEFAULT_INPUTS = defaultInputs(PARAMS);
+// One line on deploy sizes, shared with sizing.md (src/copy.js deployScaleLine).
+const deployLine = deployScaleLine(PRESETS, (p) => feeDust(p.frac, PARAMS.overallPrice, CURRENT.factors));
 const priceScenarioFor = (mult) => (Math.abs(mult - DEFAULT_INPUTS.priceMultiple) < 1e-12
   ? (PARAMS.priceAboveFloor ? 'live' : 'floor')
   : PRICE_SCENARIOS.find((s) => Math.abs(s.mult - mult) < 1e-12)?.id ?? 'custom');
@@ -309,6 +311,7 @@ export default function App({ initial = null }) {
                     {PRESETS.map((p) => <tr key={p.id}><td>{p.label}</td><td className="num">{feeDust(p.frac, PARAMS.overallPrice, CURRENT.factors).toFixed(4)}</td></tr>)}
                   </tbody>
                 </table>
+                <p className="small">{deployLine}</p>
               </div>
             </details>
             <div className="scroll">
@@ -331,6 +334,7 @@ export default function App({ initial = null }) {
                 </tbody>
               </table>
             </div>
+            {rows.some((r) => r.presetId.startsWith('deploy_')) && <p className="hint">{deployLine}</p>}
             <button className="add" onClick={add}>+ add a shape</button>
             <Why summary="What are these shapes?">
               <p>Each is a real mainnet transaction, re-priced at today&rsquo;s parameters. <See to="shapes">The measured shapes</See> lists
@@ -398,8 +402,8 @@ export default function App({ initial = null }) {
               {regime.current ? 'Right now' : 'In this scenario'} {DIM_LABEL[regime.dominant]} cost{PLURAL[regime.dominant] ? '' : 's'}{' '}
               {fmt(regime.factors[regime.dominant] / Math.min(...Object.values(regime.factors)), 1)}&times; the cheapest resources,
               so {fullBlockPhrase(regime.dominant)} about {fmt(price * FACTORS[regime.dominant], 1)} DUST.
-              {byId.deploy && <> A contract deployment that writes {(byId.deploy.frac.bytes_written * 100).toFixed(0)}% of the block&rsquo;s
-              write budget costs {fmt(feeDust(byId.deploy.frac, price, FACTORS), 2)} DUST{regime.current ? '' : ` (${fmt(feeDust(byId.deploy.frac, price, CURRENT.factors), 2)} DUST under the current scenario)`}.</>}{' '}
+              {byId.deploy_medium && <> A medium contract deployment that writes {(byId.deploy_medium.frac.bytes_written * 100).toFixed(0)}% of the block&rsquo;s
+              write budget costs {fmt(feeDust(byId.deploy_medium.frac, price, FACTORS), 2)} DUST{regime.current ? '' : ` (${fmt(feeDust(byId.deploy_medium.frac, price, CURRENT.factors), 2)} DUST under the current scenario)`}.</>}{' '}
               <See to="fee-factors">Why the busiest resource costs more</See>.</p>
             </Why>
           </section>

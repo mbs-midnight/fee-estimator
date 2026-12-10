@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { summarizeSamples, nextRegimes, materialChange, gate, familyGate, updatePresets, sourceEndReminder, THRESHOLDS } from './lib.mjs';
+import { summarizeSamples, nextRegimes, materialChange, gate, familyGate, updatePresets, sourceEndReminder, swingIssue, THRESHOLDS } from './lib.mjs';
 import { clampFactors } from '../../src/model.js';
 import { familyKey } from '../lib/txshape.mjs';
 import { readFileSync } from 'node:fs';
@@ -111,7 +111,7 @@ test('updatePresets: a rare-by-nature family refreshes from 5; below 5 it carrie
   assert.equal(e4.action, 'carried forward');
   assert.equal(e4.min, 5);
   assert.equal(r4.state.presets.c2c.missingRuns, 0, 'four members is below threshold, not missing');
-  const five = Array.from({ length: 5 }, (_, i) => row('call:B/y+C/z', 900, 9e14 + i));
+  const five = Array.from({ length: 5 }, (_, i) => row('call:B/y+C/z', 21, 9e14 + i)); // about +10%: under the thin-family limit
   const r5 = updatePresets(committed(), five, {}, opts);
   const p5 = r5.presets.presets.find((p) => p.id === 'c2c');
   assert.equal(r5.perPreset.find((p) => p.id === 'c2c').action, 'updated');
@@ -170,10 +170,70 @@ test('presets.json: every call preset is pinned with a segment, and carries its 
   const P = JSON.parse(readFileSync(new URL('../../src/presets.json', import.meta.url), 'utf8'));
   for (const p of P.presets) {
     if (p.familyKey.startsWith('call:')) assert.match(p.familyKey, /:(guaranteed|fallible)$/, p.id);
+    if (p.refresh?.fixed) continue; // fixed references (deploy sizes) are never refreshed
     assert.ok([5, 50].includes(p.refresh?.minCount), `${p.id}: refresh.minCount`);
     assert.equal(p.refresh.rare, p.refresh.rarity.medianPer6000Blocks < THRESHOLDS.rareBelowPer6000, p.id);
   }
   const heavy = P.presets.find((p) => p.id === 'call_heavy_state');
   assert.match(heavy.familyKey, /\/mintShadow:guaranteed$/);
   assert.equal(heavy.source.bytesWritten, 7431, 'the guaranteed-segment calibration source');
+});
+
+test('thin family: under 20 members, a move over 25% is held with an issue; at 20, or within 25%, it publishes', () => {
+  assert.equal(THRESHOLDS.thinFamily, 20);
+  assert.equal(THRESHOLDS.thinFamilySwing, 0.25);
+  const c2c = (r) => r.presets.presets.find((p) => p.id === 'c2c');
+  const act = (r, id = 'c2c') => r.perPreset.find((p) => p.id === id).action;
+  // 5 members, fee about x3: held, values unchanged, nothing to commit, one swing with every sample.
+  const five = Array.from({ length: 5 }, (_, i) => row('call:B/y+C/z', 900, 9e14 + i));
+  const held = updatePresets(committed(), five, {}, opts);
+  assert.equal(act(held), 'held: large swing on a thin family');
+  assert.deepEqual(c2c(held).frac, committed().presets[2].frac);
+  assert.deepEqual(c2c(held).status, { state: 'measured' });
+  assert.ok(!held.reasons.some((r) => r.startsWith('c2c')), 'nothing published for it');
+  assert.equal(held.swings.length, 1);
+  const s = held.swings[0];
+  assert.equal(s.id, 'c2c'); assert.equal(s.count, 5); assert.ok(s.delta > 0.25);
+  assert.equal(s.samples.length, 5);
+  assert.equal(s.candidate, five[2].hash);
+  // Falls as well as rises; 19 members still held.
+  const c = committed(); c.presets[2].frac = frac(900);
+  const down = updatePresets(c, Array.from({ length: 19 }, (_, i) => row('call:B/y+C/z', 10, 9e13 + i)), {}, opts);
+  assert.equal(act(down), 'held: large swing on a thin family');
+  assert.ok(down.swings[0].delta < -0.25);
+  // 20 members: publishes.
+  const twenty = updatePresets(c, Array.from({ length: 20 }, (_, i) => row('call:B/y+C/z', 10, 9e13 + i)), {}, opts);
+  assert.equal(act(twenty), 'updated');
+  // Within 25% on a thin family: publishes (covered above with +10%); the 2% rule still applies.
+  const small = updatePresets(committed(), Array.from({ length: 5 }, (_, i) => row('call:B/y+C/z', 21, 9e14 + i)), {}, opts);
+  assert.equal(act(small), 'updated');
+  assert.ok(small.perPreset.find((p) => p.id === 'c2c').delta < 0.25);
+  // The issue lists every sample and says nothing was published.
+  const issue = swingIssue(s, 'run-url');
+  assert.equal(issue.title, 'Large swing on a thin family: c2c');
+  assert.match(issue.body, /Not published/);
+  assert.equal(issue.body.split('\n').filter((l) => /^\| 100 \|/.test(l)).length, 5);
+  assert.match(issue.body, /\(median\)/);
+});
+
+test("thin family: this week's deploy case (5 deploys, 10.69 -> 2.03 DUST) would be held", () => {
+  const presets = JSON.parse(readFileSync(new URL('../../src/presets.json', import.meta.url), 'utf8'));
+  const params = JSON.parse(readFileSync(new URL('../../src/params.json', import.meta.url), 'utf8'));
+  const deploy = (written, i) => ({ ...row('deploy', written, 2e15 + i), kind: 'ContractDeploy', class: 'deploy',
+    abs: { read_time: 3655000000, compute_time: 5445054576, block_usage: written + 600, bytes_written: written, bytes_churned: 15432 } });
+  const c = { blockLimits: presets.blockLimits, presets: [{ id: 'deploy', familyKey: 'deploy', familyLabel: 'contract deployment', refresh: { minCount: 5, rare: true }, status: { state: 'measured' },
+    frac: { read_time: 0.0018275, compute_time: 0.002722527288, block_usage: 0.023593, bytes_written: 0.46154, bytes_churned: 0.00030864 }, source: { height: 3744410 } }] };
+  const week = [4252, 4268, 4363, 4674, 4799].map(deploy);
+  const r = updatePresets(c, week, {}, { price: params.minBlockPrice, factors: params.scenarios.find((x) => x.current).factors, now: 'now', window: [3777069, 3783068] });
+  assert.equal(r.perPreset[0].action, 'held: large swing on a thin family');
+  assert.ok(Math.abs(r.swings[0].fromDust - 10.6914) < 0.001 && r.swings[0].delta < -0.75, `${r.swings[0].fromDust} -> ${r.swings[0].toDust}`);
+});
+
+test('a fixed-reference preset is never refreshed from the window', () => {
+  const c = committed(); c.presets[1].refresh = { fixed: true, minCount: 5 };
+  const r = updatePresets(c, Array.from({ length: 80 }, (_, i) => row('deploy', 4000, 2e15 + i)), {}, opts);
+  assert.equal(r.perPreset.find((p) => p.id === 'rare').action, 'fixed reference (not refreshed)');
+  assert.deepEqual(r.presets.presets[1].frac, c.presets[1].frac);
+  assert.equal(r.swings.length, 0);
+  assert.equal(r.alerts.length, 0);
 });

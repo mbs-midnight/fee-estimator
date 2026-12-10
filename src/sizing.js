@@ -3,7 +3,8 @@
 // the text, the formulas' constants and the worked example can't drift from the page.
 import { budget, feeDust, dustRates, blocksToMultiply } from './model.js';
 
-import { SITE, defaults, toQuery, budgetInput, estimate, apiParameters, scaledPeak, ALIASES, API_VERSION } from './estimate.js';
+import { SITE, defaults, toQuery, budgetInput, estimate, apiParameters, scaledPeak, ALIASES, API_VERSION, PRESET_ALIASES } from './estimate.js';
+import { deployScaleLine } from './copy.js';
 export { SITE };
 
 const DOCS_DUST = 'https://docs.midnight.network/guides/manage-dust';
@@ -144,7 +145,7 @@ export function sizingMarkdown(params, presets) {
 A developer asks how much NIGHT their DApp must hold so the DUST it generates pays their users' fees on Midnight mainnet. Don't compute it by hand: call \`GET ${SITE}/api/estimate\`, which runs the same code as the page at ${SITE}/, so every assistant gives the same answer. Ask these, in order; where the developer doesn't know, use the default and say you did.
 
 1. **Does the app pay its users' fees (sponsor DUST)?** Default: yes. If not, each user's wallet pays its own fees and the app needs NIGHT only for the transactions it sends itself; size those.
-2. **Which transaction types, and how many of each per day?** One \`tx=<type>:<per day>\` per type. Types: ${presets.presets.map((p) => `\`${p.id}\` (${p.label.toLowerCase()})`).join(', ')}. Default type when unknown: \`call_typical\`. Volume: ask; there is no sensible default. (Without any \`tx\`, the API uses ${d.tx.map((t) => `${int(t.txPerDay)} \`${t.presetId}\``).join(' + ')} per day, only so it shows something.)
+2. **Which transaction types, and how many of each per day?** One \`tx=<type>:<per day>\` per type. Types: ${presets.presets.map((p) => `\`${p.id}\` (${p.label.toLowerCase()})`).join(', ')}. Default type when unknown: \`call_typical\`. ${Object.entries(PRESET_ALIASES).map(([o, n]) => `\`${o}\` is still read as \`${n}\``).join('; ')}. Volume: ask; there is no sensible default. (Without any \`tx\`, the API uses ${d.tx.map((t) => `${int(t.txPerDay)} \`${t.presetId}\``).join(' + ')} per day, only so it shows something.)
 3. **How busy is the busiest hour, for how long, and how often?** \`peakTxPerHour\`, \`peakHours\`, \`peakCountPerDay\`. Peak transactions are part of the daily totals, not extra. Default: leave them out (see below).
 4. **Does activity stay high for the rest of the day around the peak?** If so, \`peakDayTx\`: every transaction that day, the peak included. Default: leave it out.
 5. **Anything else they know:** seconds in flight, NIGHT UTXOs per wallet, the buffer, a fee-spike scenario. Default: leave them out.
@@ -214,6 +215,8 @@ Each cost (read, compute, block, written, churned) is the transaction's cost as 
 | Transaction | Fee (DUST) |
 |---|---|
 ${presets.presets.map((p) => `| ${p.label} | ${num(feeDust(p.frac, params.overallPrice, f), 4)} |`).join('\n')}
+
+${deployScaleLine(presets.presets, (p) => feeDust(p.frac, params.overallPrice, f))}
 
 ## Constraints
 

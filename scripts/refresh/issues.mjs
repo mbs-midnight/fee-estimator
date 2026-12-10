@@ -5,6 +5,7 @@
 // Usage: node scripts/refresh/issues.mjs
 import { readFileSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
+import { swingIssue } from './lib.mjs';
 
 const st = JSON.parse(readFileSync('data/scan/refresh_status.json', 'utf8'));
 const run = process.env.GITHUB_RUN_ID ? `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}` : '(local run)';
@@ -53,6 +54,9 @@ if (cls) {
 if (st.reminder) upsert(TITLES.reminder, `${st.reminder.message}\n\nRun: ${run}`);
 // A preset whose family has had no transactions for 3 weekly runs: never swapped
 // automatically, so someone has to decide.
+// A thin family (fewer than thinFamily members) that would move a preset's fee
+// by more than thinFamilySwing: the old value is kept until a person decides.
+for (const s of st.swings ?? []) { const i = swingIssue(s, run); upsert(i.title, i.body); }
 for (const a of st.alerts ?? []) {
   upsert(`Preset family missing: ${a.id}`, [
     `The family behind preset \`${a.id}\` (${a.family}) has had no transactions in ${a.missingRuns} consecutive weekly windows.`,

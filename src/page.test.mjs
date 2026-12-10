@@ -69,3 +69,9 @@ test('"verified on mainnet" shows only for a report that meets the rule: ≥3 ad
   assert.equal(check.parameter.generationDecayRate, params.dust.generationDecayRate, 'verified against today\'s parameter');
   assert.match(render(null).replace(/<!-- -->/g, ''), /Verified on mainnet \d+ \w+ \d{4}\./);
 });
+
+test('the footer links the machine-readable files, the OpenAPI description included', () => {
+  const html = render(pageInitial('', { params, presets }));
+  const footer = html.split('<footer')[1];
+  for (const href of ['/sizing.md', '/llms.txt', '/openapi.json', '/params.json', '/presets.json', '/api/estimate']) assert.ok(footer.includes(`href="${href}"`), href);
+});

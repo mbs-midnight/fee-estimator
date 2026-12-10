@@ -12,6 +12,7 @@ import { respond } from '../api/estimate.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const params = JSON.parse(readFileSync(join(root, 'src', 'params.json'), 'utf8'));
+const presets = JSON.parse(readFileSync(join(root, 'src', 'presets.json'), 'utf8'));
 const out = mkdtempSync(join(tmpdir(), 'night-estimator-build-'));
 writeMachineFiles(root, out);
 const md = readFileSync(join(out, 'sizing.md'), 'utf8');
@@ -34,9 +35,9 @@ test('built sizing.md starts with the guide for AI assistants', () => {
 });
 
 test('built sizing.md lists every API parameter with its default, matching the parser', () => {
-  const documented = apiParameters(params).map((p) => p.name);
+  const documented = apiParameters(params, presets).map((p) => p.name);
   assert.deepEqual([...documented].sort(), ['regime', 'tx', ...NUMERIC].sort(), 'docs and parser read the same parameters');
-  for (const p of apiParameters(params)) {
+  for (const p of apiParameters(params, presets)) {
     const row = guide.split('\n').find((l) => l.startsWith(`| \`${p.name}\` |`));
     assert.ok(row, `${p.name} has a row`);
     assert.ok(row.endsWith(`| ${p.default} |`), `${p.name} shows its default: ${row}`);
@@ -50,7 +51,7 @@ test('built sizing.md lists every API parameter with its default, matching the p
 
 test('built llms.txt carries the API with every parameter, and points to sizing.md', () => {
   assert.match(llms, /https:\/\/night-fee-estimator\.vercel\.app\/api\/estimate\?tx=/);
-  for (const p of apiParameters(params)) assert.ok(llms.includes(`${p.name} (default`), p.name);
+  for (const p of apiParameters(params, presets)) assert.ok(llms.includes(`${p.name} (default`), p.name);
   assert.match(llms, /## For AI assistants[\s\S]*sizing\.md/);
 });
 

@@ -28,21 +28,28 @@ export const ALIASES = { peakPerHour: 'peakTxPerHour', peaksPerDay: 'peakCountPe
 export const PRESET_ALIASES = { deploy: 'deploy_medium' };
 const aliasOf = Object.fromEntries(Object.entries(ALIASES).map(([o, n]) => [n, o]));
 
-// The API's parameters, for the docs (sizing.md, llms.txt). Every query parameter
-// parseQuery reads is here; a test checks the two lists agree.
-export function apiParameters(params) {
+// The API's parameters, for the docs (sizing.md, llms.txt, openapi.json) and the
+// MCP tool's input schema. Every query parameter parseQuery reads is here; a test
+// checks the two lists agree. `default` is the text the docs show, `defaultValue`
+// the value itself, `schema` the JSON Schema of one value (numbers may also be
+// written as fractions such as 1/7).
+export const FRACTION = '^\\s*\\d+(\\.\\d+)?\\s*/\\s*\\d+(\\.\\d+)?\\s*$';
+const numberOrFraction = (min = 0) => ({ anyOf: [{ type: 'number', minimum: min }, { type: 'string', pattern: FRACTION }] });
+export function apiParameters(params, presets) {
   const d = defaults(params);
+  const ids = [...(presets ? presets.presets.map((p) => p.id) : []), ...Object.keys(PRESET_ALIASES)];
+  const txPattern = ids.length ? `^(${ids.join('|')}):\\d+(\\.\\d+)?(/\\d+(\\.\\d+)?)?$` : '^[a-z0-9_]+:.+$';
   return [
-    { name: 'tx', meaning: 'one transaction type and its count per day, `<type>:<per day>`; repeat for each type', default: d.tx.map((t) => `\`${t.presetId}:${t.txPerDay}\``).join(' + ') },
-    { name: 'peakTxPerHour', meaning: 'transactions per hour at the peak (part of the daily totals, not extra)', default: `${d.peakTxPerHour}, scaled down when that is more than the daily total (see below)` },
-    { name: 'peakHours', meaning: 'how long a peak lasts, hours', default: String(d.peakHours) },
-    { name: 'peakCountPerDay', meaning: 'how many peaks a day; a fraction such as `1/7` for weekly', default: String(d.peakCountPerDay) },
-    { name: 'peakDayTx', meaning: 'every transaction on a peak day, the peak included; only when activity stays high around the peak', default: 'none (peakTxPerHour × peakHours)' },
-    { name: 'inflightSeconds', meaning: 'seconds from building a transaction to its block', default: `${d.inflightSeconds} (mainnet p90 for contract calls; an upper bound)` },
-    { name: 'utxoCountPerWallet', meaning: 'NIGHT UTXOs per sponsoring wallet', default: String(d.utxoCountPerWallet) },
-    { name: 'bufferPct', meaning: 'safety buffer on top of the binding constraint, %', default: String(d.bufferPct) },
-    { name: 'priceMultiple', meaning: 'overall price as a multiple of the ledger minimum (fee-spike scenarios)', default: `${d.priceMultiple} (today's price)` },
-    { name: 'regime', meaning: `the resource the network is short on: ${params.scenarios.map((s) => `\`${s.id}\``).join(', ')}`, default: `\`${d.regime}\` (today's)` },
+    { name: 'tx', meaning: 'one transaction type and its count per day, `<type>:<per day>`; repeat for each type', default: d.tx.map((t) => `\`${t.presetId}:${t.txPerDay}\``).join(' + '), unit: 'type:tx/day', defaultValue: d.tx.map((t) => `${t.presetId}:${t.txPerDay}`), schema: { type: 'array', items: { type: 'string', pattern: txPattern }, minItems: 1 } },
+    { name: 'peakTxPerHour', meaning: 'transactions per hour at the peak (part of the daily totals, not extra)', default: `${d.peakTxPerHour}, scaled down when that is more than the daily total (see below)`, unit: 'tx/h', defaultValue: d.peakTxPerHour, schema: numberOrFraction() },
+    { name: 'peakHours', meaning: 'how long a peak lasts, hours', default: String(d.peakHours), unit: 'hours', defaultValue: d.peakHours, schema: numberOrFraction() },
+    { name: 'peakCountPerDay', meaning: 'how many peaks a day; a fraction such as `1/7` for weekly', default: String(d.peakCountPerDay), unit: 'peaks/day', defaultValue: d.peakCountPerDay, schema: numberOrFraction() },
+    { name: 'peakDayTx', meaning: 'every transaction on a peak day, the peak included; only when activity stays high around the peak', default: 'none (peakTxPerHour × peakHours)', unit: 'tx', defaultValue: null, schema: numberOrFraction() },
+    { name: 'inflightSeconds', meaning: 'seconds from building a transaction to its block', default: `${d.inflightSeconds} (mainnet p90 for contract calls; an upper bound)`, unit: 's', defaultValue: d.inflightSeconds, schema: numberOrFraction() },
+    { name: 'utxoCountPerWallet', meaning: 'NIGHT UTXOs per sponsoring wallet', default: String(d.utxoCountPerWallet), unit: 'count', defaultValue: d.utxoCountPerWallet, schema: numberOrFraction(1) },
+    { name: 'bufferPct', meaning: 'safety buffer on top of the binding constraint, %', default: String(d.bufferPct), unit: '%', defaultValue: d.bufferPct, schema: numberOrFraction() },
+    { name: 'priceMultiple', meaning: 'overall price as a multiple of the ledger minimum (fee-spike scenarios)', default: `${d.priceMultiple} (today's price)`, unit: 'none (a multiplier)', defaultValue: d.priceMultiple, schema: numberOrFraction() },
+    { name: 'regime', meaning: `the resource the network is short on: ${params.scenarios.map((s) => `\`${s.id}\``).join(', ')}`, default: `\`${d.regime}\` (today's)`, unit: 'text', defaultValue: d.regime, schema: { type: 'string', enum: params.scenarios.map((s) => s.id) } },
   ];
 }
 
@@ -207,6 +214,16 @@ export function estimate(inputs, { params, presets }) {
     warnings: warnings(b, inputs),
     ...base,
   };
+}
+
+// The API's answer for a query (URLSearchParams): HTTP status and JSON body. Used
+// by GET /api/estimate, the MCP tool, and the examples in sizing.md and openapi.json.
+export function answer(query, ctx) {
+  const { inputs, errors, notes } = parseQuery(query, ctx);
+  if (errors.length) return { status: 400, body: { ok: false, errors, apiVersion: API_VERSION, docs: `${SITE}/sizing.md` } };
+  const body = estimate(inputs, ctx);
+  body.notes = notes;
+  return { status: body.ok ? 200 : 422, body };
 }
 
 // For the browser: inputs from location.search, falling back to defaults on any error.

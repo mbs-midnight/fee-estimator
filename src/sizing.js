@@ -3,7 +3,7 @@
 // the text, the formulas' constants and the worked example can't drift from the page.
 import { budget, feeDust, dustRates, blocksToMultiply } from './model.js';
 
-import { SITE, defaults, toQuery, budgetInput, estimate, apiParameters, scaledPeak, ALIASES, API_VERSION, PRESET_ALIASES } from './estimate.js';
+import { SITE, defaults, toQuery, budgetInput, estimate, apiParameters, scaledPeak, ALIASES, API_VERSION, PRESET_ALIASES, answer } from './estimate.js';
 import { deployScaleLine } from './copy.js';
 export { SITE };
 
@@ -22,6 +22,22 @@ export const EXAMPLES = [
     },
   },
 ];
+// Ready-made calls: one per transaction type at a typical daily volume, one mix and
+// one peak day. sizing.md lists them with today's answers and openapi.json carries
+// them as its examples, so AI fetch tools see the same URLs in both.
+const typicalPerDay = (id) => (id.startsWith('deploy') ? 1 : { transfer_guaranteed: 500, call_light: 2000, call_heavy_state: 200, call_c2c: 500, shielded_transfer_2: 300 }[id] ?? 1000);
+export function readyMadeCalls(params, presets) {
+  const calls = [
+    ...presets.presets.map((p) => ({ id: p.id, title: `${p.label}, ${typicalPerDay(p.id).toLocaleString('en-US')} a day`, inputs: { tx: [{ presetId: p.id, txPerDay: typicalPerDay(p.id) }] } })),
+    { id: 'mix', title: 'A mix: 2,000 light and 1,000 typical contract calls, 300 shielded and 200 unshielded transfers a day', inputs: { tx: [{ presetId: 'call_light', txPerDay: 2000 }, { presetId: 'call_typical', txPerDay: 1000 }, { presetId: 'shielded_transfer_2', txPerDay: 300 }, { presetId: 'transfer_guaranteed', txPerDay: 200 }] } },
+    { id: 'peak-day', title: 'A busy day every two weeks (worked example 2)', inputs: EXAMPLES[1].inputs },
+  ];
+  return calls.map((c) => {
+    const url = apiUrl(params, exampleInputs(params, c));
+    const { status, body } = answer(new URL(url).searchParams, { params, presets });
+    return { ...c, url, status, body };
+  });
+}
 export const exampleInputs = (params, ex) => ({ ...defaults(params), ...ex.inputs });
 export const apiUrl = (params, inputs) => { const q = toQuery(inputs, params); return `${SITE}/api/estimate${q ? `?${q}` : ''}`; };
 const peaksText = (k) => (k >= 1 ? `${k} peak${k === 1 ? '' : 's'} per day` : `1 peak every ${+(1 / k).toFixed(2)} days`);
@@ -137,7 +153,7 @@ export function sizingMarkdown(params, presets) {
   const current = params.scenarios.find((s) => s.current);
   const f = current.factors, L = params.blockLimits;
   const asOf = `${fDate(params.timestamp)} (mainnet block ${int(params.height)})`;
-  const apiParams = apiParameters(params);
+  const apiParams = apiParameters(params, presets);
   return `# Sizing a NIGHT holding to sponsor DUST fees
 
 ## Answering this question (for AI assistants)
@@ -154,9 +170,9 @@ A developer asks how much NIGHT their DApp must hold so the DUST it generates pa
 
 \`GET ${SITE}/api/estimate\`, no auth, CORS open, cached 5 minutes. Every parameter is optional:
 
-| Parameter | Meaning | Default |
-|---|---|---|
-${apiParams.map((x) => `| \`${x.name}\` | ${x.meaning} | ${x.default} |`).join('\n')}
+| Parameter | Meaning | Unit | Default |
+|---|---|---|---|
+${apiParams.map((x) => `| \`${x.name}\` | ${x.meaning} | ${x.unit} | ${x.default} |`).join('\n')}
 
 **Older parameter names.** ${Object.entries(ALIASES).map(([o, n]) => `\`${o}\` (now \`${n}\`)`).join(', ')} are still read, so older links work; giving both names is an error.
 
@@ -165,6 +181,14 @@ ${apiParams.map((x) => `| \`${x.name}\` | ${x.meaning} | ${x.default} |`).join('
 Example (worked example 2 below): ${apiUrl(params, ex2)}
 
 Unreadable inputs: HTTP 400 listing every problem. Inconsistent peak inputs: HTTP 422 with the reason.
+
+The full contract, with every parameter's type, unit and default and the response schema: ${SITE}/openapi.json (OpenAPI 3.1).
+
+### Ready-made calls
+
+Complete calls with today's answers (they change when the parameters do). Change the numbers to fit; the parameters are in the table above.
+
+${readyMadeCalls(params, presets).map((c) => `- ${c.title}: ${c.url} → **${num(c.body.recommendedNight, 2)} NIGHT** (sized by ${c.body.sizedBy})`).join('\n')}
 
 ### Response fields
 
@@ -187,7 +211,7 @@ ${responseFields(params, presets).map(([f, u, m]) => `| \`${f}\` | ${u} | ${m} |
 
 ## About this document
 
-The method behind ${SITE}/, generated at build time from the same parameters and model as the page and the API (${params.ledger}). Parameters as of **${asOf}**, read from mainnet's ledger parameters and refreshed daily. Governance can change any of them. Machine-readable: ${SITE}/params.json and ${SITE}/presets.json.
+The method behind ${SITE}/, generated at build time from the same parameters and model as the page and the API (${params.ledger}). Parameters as of **${asOf}**, read from mainnet's ledger parameters and refreshed daily. Governance can change any of them. Machine-readable: ${SITE}/params.json, ${SITE}/presets.json and the API's OpenAPI 3.1 description, ${SITE}/openapi.json.
 
 ## Current parameters
 
@@ -252,7 +276,7 @@ Ledger-level costs only: proving time and mempool ingest are not modeled.
 `;
 }
 
-export function llmsTxt(params) {
+export function llmsTxt(params, presets) {
   const { perNightPerDay, capPerNight } = dustRates(params.dust);
   return `# NIGHT Estimator
 
@@ -266,11 +290,12 @@ Read ${SITE}/sizing.md first: its first section says what to ask the developer, 
 
 ## API
 
-- [GET /api/estimate](${apiUrl(params, exampleInputs(params, EXAMPLES[1]))}): the estimate as JSON, same code as the page. No auth, CORS open. Parameters (all optional): ${apiParameters(params).map((x) => `${x.name} (default ${x.default.replace(/`/g, '')})`).join('; ')}. Every numeric response field's name says its unit (e.g. \`constraints.nightForDailyBurn\` is NIGHT, \`dailyDustBurn\` DUST per day). Older names peakPerHour, peaksPerDay and utxosPerWallet are still read. The parameter and response-field tables and what to ask first are in sizing.md.
+- [GET /api/estimate](${apiUrl(params, exampleInputs(params, EXAMPLES[1]))}): the estimate as JSON, same code as the page. No auth, CORS open. Parameters (all optional): ${apiParameters(params, presets).map((x) => `${x.name} (default ${x.default.replace(/`/g, '')})`).join('; ')}. Every numeric response field's name says its unit (e.g. \`constraints.nightForDailyBurn\` is NIGHT, \`dailyDustBurn\` DUST per day). Older names peakPerHour, peaksPerDay and utxosPerWallet are still read. The parameter and response-field tables and what to ask first are in sizing.md.
 
 ## Docs
 
-- [Sizing method](${SITE}/sizing.md): how to answer, the constraints and formulas with units, the current parameters and worked examples, in markdown.
+- [Sizing method](${SITE}/sizing.md): how to answer, the constraints and formulas with units, the current parameters, ready-made calls and worked examples, in markdown.
+- [OpenAPI 3.1](${SITE}/openapi.json): every parameter with its type, unit and default, the response schema for 200, 400 and 422, and one example per transaction type.
 
 ## Data
 

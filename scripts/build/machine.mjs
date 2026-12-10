@@ -1,9 +1,10 @@
 // machine.mjs -- the machine-readable files the build publishes: /sizing.md,
-// /llms.txt, /params.json, /presets.json. Used by postbuild.mjs and by the tests,
+// /llms.txt, /openapi.json, /params.json, /presets.json. Used by postbuild.mjs and by the tests,
 // so the tests read exactly what gets deployed.
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { sizingMarkdown, llmsTxt } from '../../src/sizing.js';
+import { openapiSpec } from '../../src/openapi.js';
 
 export const GUIDE_HEADING = '## Answering this question (for AI assistants)';
 
@@ -18,5 +19,6 @@ export function writeMachineFiles(root, outDir) {
   writeFileSync(join(outDir, 'params.json'), JSON.stringify(params, null, 2) + '\n');
   writeFileSync(join(outDir, 'presets.json'), JSON.stringify(presets, null, 2) + '\n');
   writeFileSync(join(outDir, 'sizing.md'), md);
-  writeFileSync(join(outDir, 'llms.txt'), llmsTxt(params));
+  writeFileSync(join(outDir, 'llms.txt'), llmsTxt(params, presets));
+  writeFileSync(join(outDir, 'openapi.json'), JSON.stringify(openapiSpec(params, presets), null, 2) + '\n');
 }

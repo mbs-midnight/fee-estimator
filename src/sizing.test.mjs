@@ -55,13 +55,13 @@ test('sizing.md and llms.txt carry the current parameters and their date', () =>
   assert.match(md, /\| DUST capacity per NIGHT \(cap\) \| 5 DUST \|/);
   assert.ok(md.indexOf('## Answering this question (for AI assistants)') < md.indexOf('## Current parameters'), 'the AI section comes first');
   for (const p of presets.presets) assert.ok(md.includes(`| ${p.label} |`), p.label);
-  const llms = llmsTxt(params);
+  const llms = llmsTxt(params, presets);
   for (const path of ['/sizing.md', '/params.json', '/presets.json']) assert.ok(llms.includes(`https://night-fee-estimator.vercel.app${path}`), path);
   assert.match(llms, new RegExp(`mainnet block ${params.height.toLocaleString('en-US')}`));
 });
 
 test('sizing.md stays generic', () => {
-  assert.doesNotMatch(md + llmsTxt(params), /payroll|payday|employee|salar/i);
+  assert.doesNotMatch(md + llmsTxt(params, presets), /payroll|payday|employee|salar/i);
 });
 
 test('deploys: three fixed sizes, the scale line in sizing.md, each source the deploy closest to its cluster mean', async () => {

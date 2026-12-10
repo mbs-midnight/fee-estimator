@@ -69,7 +69,7 @@ const row = (fam, written, fee, extra = {}) => ({
 });
 const frac = (w) => ({ read_time: 0.002, compute_time: 0.004, block_usage: 0.007, bytes_written: w / 50000, bytes_churned: 0.0003 });
 const committed = () => ({ blockLimits: lim, presets: [
-  { id: 'big', familyKey: 'call:A/x', familyLabel: 'x', frac: frac(340), source: { height: 1, time: '2026-12-01T00:00:00Z' }, status: { state: 'measured' } },
+  { id: 'big', what: 'a call writing ~300 B of state, e.g. updating a few ledger fields', familyKey: 'call:A/x', familyLabel: 'x', frac: frac(340), source: { height: 1, time: '2026-12-01T00:00:00Z' }, status: { state: 'measured' } },
   { id: 'rare', familyKey: 'deploy', familyLabel: 'deploy', frac: frac(23000), source: { height: 2, time: '2026-12-02T00:00:00Z' }, status: { state: 'measured' }, refresh: { minCount: 50, rare: false } },
   { id: 'c2c', familyKey: 'call:B/y+C/z', familyLabel: 'y + z', frac: frac(10), source: { height: 3, time: '2026-12-03T00:00:00Z' }, status: { state: 'measured' }, refresh: { minCount: 5, rare: true } },
 ] });
@@ -86,6 +86,8 @@ test('updatePresets: a big family within 2% is kept; past 2% it updates from its
   assert.equal(big.source.familySize, 60);
   assert.equal(big.frac.bytes_written, 500 / 50000);
   assert.equal(big.status.state, 'measured');
+  assert.equal(big.what, 'a call writing ~500 B of state, e.g. updating a few ledger fields', 'its line takes the new bytes written');
+  assert.equal(r1.presets.presets.find((p) => p.id === 'big').what, committed().presets[0].what, 'kept: line unchanged');
 });
 
 test('updatePresets: under 50 carries forward with the original source; 3 empty runs alert, never swap', () => {

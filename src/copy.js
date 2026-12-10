@@ -74,3 +74,33 @@ export function deployScaleLine(presets, fee) {
   const kb = (b) => (b / 1000).toFixed(1);
   return `Deploy cost scales with the contract's initial state (bytes written): ${sizes.map((p) => `${p.id.replace('deploy_', '')} (~${kb(p.source.bytesWritten)} KB) about ${fee(p).toFixed(1)} DUST`).join(', ')}.`;
 }
+
+// "~400 B" or "~7.4 KB": the bytes of state a preset writes, as its `what` line
+// in presets.json says it. The daily refresh rewrites the figure when it re-pins a
+// preset (scripts/refresh/lib.mjs), and a test checks every line against its source.
+export const approxBytes = (n) => (n < 1000 ? `~${Math.round(n / 100) * 100} B` : `~${(n / 1000).toFixed(1)} KB`);
+export const APPROX_BYTES_RE = /~\d+(?:\.\d)? K?B/;
+
+// Each preset's "what this type is" line: the bytes of state it writes (its fee
+// follows them) and, where one helps, an example call of that size. presets.json
+// carries the rendered line; derive_presets.mjs renders it from here, the refresh
+// rewrites only the bytes figure, and a test checks presets.json against this table.
+// Deployments are described by initial state alone: their read, compute and churn
+// are the same for every deploy, so the fee follows bytes written.
+export const PRESET_WHAT = {
+  transfer_guaranteed: (b) => `an unshielded transfer, 1 input and 2 outputs in the guaranteed segment, writing ${b} of state, e.g. paying NIGHT to another address with change back`,
+  call_light: (b) => `a call writing ${b} of state, e.g. bumping a counter or setting a flag`,
+  call_typical: (b) => `a call writing ${b} of state, e.g. updating a few ledger fields`,
+  call_mainnet: (b) => `a call writing ${b} of state, e.g. the call most often made on mainnet`,
+  call_heavy_state: (b) => `a call writing ${b} of state, e.g. an NFT mint with metadata`,
+  call_c2c: (b) => `a call into a second contract writing ${b} of state net, since it deletes as much as it writes, e.g. settling a pending cross-contract request`,
+  call_event: (b) => `a call writing ${b} of state and emitting an event, e.g. answering a request that another party watches for`,
+  shielded_transfer_2: (b) => `a shielded transfer, 1 input and 2 outputs in a fallible offer, writing ${b} of state, e.g. paying a shielded token with change back to the sender`,
+  deploy_small: (b) => `a deployment writing ${b} of initial state`,
+  deploy_medium: (b) => `a deployment writing ${b} of initial state`,
+  deploy_large: (b) => `a deployment writing ${b} of initial state`,
+};
+export function presetWhat(id, bytesWritten) {
+  if (!PRESET_WHAT[id]) throw new Error(`no "what" line for preset ${id}: add it to PRESET_WHAT in src/copy.js`);
+  return PRESET_WHAT[id](approxBytes(bytesWritten));
+}

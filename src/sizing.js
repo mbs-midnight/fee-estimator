@@ -65,6 +65,7 @@ export function responseFields(params, presets) {
     ['averageFeeDust', 'DUST', 'average fee per transaction'],
     ['feePerTransaction[].presetId', 'text', 'transaction type'],
     ['feePerTransaction[].label', 'text', 'its name'],
+    ['feePerTransaction[].what', 'text', 'what this type is: the bytes of state it writes and an example of such a call'],
     ['feePerTransaction[].txPerDay', 'tx/day', 'its count per day'],
     ['feePerTransaction[].feeDust', 'DUST', 'its fee'],
     ['feePerTransaction[].dailyDust', 'DUST/day', 'its DUST burn per day'],
@@ -83,6 +84,7 @@ export function responseFields(params, presets) {
     ['warnings[].code', 'text', '`deficit`, `noSurplus`, `noRefillBeforeNextPeak`, `reservoirRunsOut`, `utxoTooSmall` or `utxoPeakAtRisk`'],
     ['warnings[].message', 'text', 'the same warning as a sentence'],
     ['notes[]', 'text', 'what the API assumed, such as a scaled default peak'],
+    ['nextSteps[]', 'text', 'what to do next, in order, one sentence with a link each, with the numbers from this answer: register the cNIGHT once, wait, split it into the planned UTXOs, wait, the ramp until ready, and headroom for fee spikes (HTTP 400 and 422: how to fix the inputs)'],
     ['inputs.tx[].presetId', 'text', 'transaction type, as read'],
     ['inputs.tx[].label', 'text', 'its name'],
     ['inputs.tx[].txPerDay', 'tx/day', 'its count per day'],
@@ -147,13 +149,15 @@ export function exampleOutputs(b, bufferPct) {
 
 // The guide's opening and questions, shared by sizing.md and the MCP tool's
 // description (src/mcp.js). `brief` is the question as the tool states it.
+// When the developer doesn't know their type: shared by the tool description and sizing.md.
+export const UNKNOWN_TYPE = "If the user doesn't know their transaction's type, price the closest presets and say which fits by bytes of state written; don't assume the heaviest.";
 export const GUIDE_WHEN = "A developer asks how much NIGHT their DApp must hold so the DUST it generates pays their users' fees on Midnight mainnet.";
 export function guideQuestions(params, presets) {
   return [
     { ask: "Does the app pay its users' fees (sponsor DUST)?", brief: 'default yes; if not, size only the transactions the app sends itself',
       detail: "Default: yes. If not, each user's wallet pays its own fees and the app needs NIGHT only for the transactions it sends itself; size those." },
     { ask: 'Which transaction types, and how many of each per day?', brief: `one tx entry per type, required; default type \`call_typical\` when they don't know the type, but there is no default volume, so ask`,
-      detail: `One \`tx=<type>:<per day>\` per type. Types: ${presets.presets.map((p) => `\`${p.id}\` (${p.label.toLowerCase()})`).join(', ')}. Default type when unknown: \`call_typical\`. ${Object.entries(PRESET_ALIASES).map(([o, n]) => `\`${o}\` is still read as \`${n}\``).join('; ')}. Volume: ask; there is no sensible default. \`tx\` is required: without it the API answers 400 and asks for it.` },
+      detail: `One \`tx=<type>:<per day>\` per type. Types: ${presets.presets.map((p) => `\`${p.id}\` (${p.what})`).join('; ')}. ${UNKNOWN_TYPE} Default type when unknown and nothing fits better: \`call_typical\`. ${Object.entries(PRESET_ALIASES).map(([o, n]) => `\`${o}\` is still read as \`${n}\``).join('; ')}. Volume: ask; there is no sensible default. \`tx\` is required: without it the API answers 400 and asks for it.` },
     { ask: 'How busy is the busiest hour, for how long, and how often?', brief: '`peakTxPerHour`, `peakHours`, `peakCountPerDay`, part of the daily totals; default: leave them out',
       detail: '`peakTxPerHour`, `peakHours`, `peakCountPerDay`. Peak transactions are part of the daily totals, not extra. Default: leave them out (see below).' },
     { ask: 'Does activity stay high for the rest of the day around the peak?', brief: 'if so, `peakDayTx`; default: leave it out',
@@ -216,6 +220,7 @@ ${responseFields(params, presets).map(([f, u, m]) => `| \`${f}\` | ${u} | ${m} |
 
 ### What the answer must include
 
+- **The next steps** (\`nextSteps\`), in order, as the response gives them: each is one sentence with a link and this answer's numbers (register once, the waits, the split, the ramp, fee-spike headroom). The points below explain them.
 - **The NIGHT to hold** (\`recommendedNight\`) and **what sized it** (\`sizedBy\`: daily burn, daily peaks, peak size or peak day, with the ${d.bufferPct}% buffer on top), and the \`pageUrl\` link. Mention any \`notes\` and \`warnings\`.
 - **Dollars**, only if the developer gives a NIGHT price or you have a current one: recommendedNight × price, with the price's date. Don't guess a price.
 - **Wallets × NIGHT UTXOs** (\`wallets.walletCount\` × \`wallets.utxoCountPerWallet\`), equal-sized at \`wallets.nightPerUtxo\` NIGHT each. One transaction can be in flight per UTXO.
@@ -252,9 +257,9 @@ fee [DUST] = overall_price × ( max(f_read·read, f_compute·compute, f_block·b
 
 Each cost (read, compute, block, written, churned) is the transaction's cost as a fraction of that block limit. The factors average 1; the dimension the network is filling is priced at ${(1 / params.costDimensionMinRatio).toFixed(0)}× the others. Fees at today's parameters, per measured transaction shape:
 
-| Transaction | Fee (DUST) |
-|---|---|
-${presets.presets.map((p) => `| ${p.label} | ${num(feeDust(p.frac, params.overallPrice, f), 4)} |`).join('\n')}
+| Transaction | What it is | Fee (DUST) |
+|---|---|---|
+${presets.presets.map((p) => `| ${p.label} | ${p.what} | ${num(feeDust(p.frac, params.overallPrice, f), 4)} |`).join('\n')}
 
 ${deployScaleLine(presets.presets, (p) => feeDust(p.frac, params.overallPrice, f))}
 

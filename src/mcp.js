@@ -5,14 +5,14 @@
 // published at /mcp-tool.json for the stdio package (packages/mcp-stdio).
 import { SITE, MODEL_VERSION, answer, defaults } from './estimate.js';
 import { queryParameters } from './openapi.js';
-import { GUIDE_WHEN, guideQuestions } from './sizing.js';
+import { GUIDE_WHEN, UNKNOWN_TYPE, guideQuestions } from './sizing.js';
 import { createServer, argsToQuery } from '../packages/mcp-stdio/lib.js';
 
 export const TOOL_NAME = 'estimate_night';
 
 export function toolDescription(params, presets) {
   const qs = guideQuestions(params, presets).map((q, k) => `(${k + 1}) ${q.ask}${q.ask.endsWith(':') ? ` ${q.brief}` : ` (${q.brief})`}`).join('; ');
-  return `${GUIDE_WHEN} Use this tool to answer it, rather than computing by hand: it runs the same code as ${SITE}/ and GET ${SITE}/api/estimate, on today's mainnet parameters, so every assistant gives the same answer. Ask the user first, in order, and where they don't know, use the default and say you did: ${qs}. Then answer with recommendedNight and what sized it (sizedBy; a ${defaults(params).bufferPct}% buffer is on top), wallets × NIGHT UTXOs, any notes and warnings, and the pageUrl link; the full method and what the answer must include are at ${SITE}/sizing.md.`;
+  return `${GUIDE_WHEN} Use this tool to answer it, rather than computing by hand: it runs the same code as ${SITE}/ and GET ${SITE}/api/estimate, on today's mainnet parameters, so every assistant gives the same answer. Ask the user first, in order, and where they don't know, use the default and say you did: ${qs}. ${UNKNOWN_TYPE} Then answer with recommendedNight and what sized it (sizedBy; a ${defaults(params).bufferPct}% buffer is on top), wallets × NIGHT UTXOs, what each transaction type is (feePerTransaction[].what), any notes and warnings, the nextSteps in order, and the pageUrl link; the full method and what the answer must include are at ${SITE}/sizing.md.`;
 }
 
 export function estimateNightTool(params, presets) {

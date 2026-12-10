@@ -1,6 +1,7 @@
 // lib.mjs -- the refresh jobs' decision rules, as pure functions so they can be
 // unit-tested without network access (scripts/refresh/lib.test.mjs).
 import { classifyFactors, feeDust, FACTOR_DIMS } from '../../src/model.js';
+import { approxBytes, APPROX_BYTES_RE } from '../../src/copy.js';
 
 // ---- thresholds (agreed 2026-12-05) -------------------------------------------
 export const THRESHOLDS = {
@@ -205,6 +206,8 @@ export function updatePresets(committed, rows, state, { price, factors, now, win
           feeSpeck: cand.fee, exactFeeSpeck: cand.exactFee, price: cand.price, factors: cand.factors,
         };
         p.frac = frac;
+        // Its "what this type is" line keeps the new source's bytes written.
+        if (p.what) p.what = p.what.replace(APPROX_BYTES_RE, approxBytes(cand.abs.bytes_written));
         p.note = `Median-fee transaction of ${fmtN(n)} in its family (${p.familyLabel}) in blocks ${fmtN(window[0])}–${fmtN(window[1])}.`;
         p.status = { state: 'measured', updatedAt: now, window, familyCount: n };
         citedRows.push(cand);
@@ -257,4 +260,41 @@ export function sourceEndReminder(todayIso, sourceHost, cfg = SOURCE_END) {
   if (todayIso.slice(0, 10) < cfg.remindFrom) return null;
   const days = Math.round((Date.parse(cfg.endsOn) - Date.parse(todayIso.slice(0, 10))) / 86400000);
   return { endsOn: cfg.endsOn, daysLeft: days, message: `INDEXER_URL still points at ${sourceHost}, which shuts down on ${cfg.endsOn} (${days} days). Switch INDEXER_URL (and INDEXER_AUTH_HEADER / INDEXER_AUTH_VALUE) to a replacement that serves the indexer v4 schema.` };
+}
+
+// pin_families.mjs's step, without the network: pin each preset to the family of
+// its source transaction. found(p) returns { key, label, time } for that source.
+// Fixed references (deploys) keep their pin and status.
+export function pinPresets(P, found) {
+  for (const p of P.presets) {
+    if (p.refresh?.fixed) continue;
+    const f = found(p);
+    p.familyKey = f.key;
+    p.familyLabel = f.label;
+    p.source.time = f.time;
+    p.status = { state: 'measured', updatedAt: P.generatedAt, window: P.counts.range, familyCount: null };
+  }
+  return P;
+}
+
+// family_rarity.mjs's step, without the files: each preset's family count per
+// 6,000-block window sets its refresh threshold. countOf(p, window) is that
+// preset's count in one window. Fixed references (deploys) are not refreshed, so
+// their refresh settings stay as they are.
+export function assignRarity(P, windows, countOf, t = THRESHOLDS) {
+  const median = (xs) => { const s = [...xs].sort((a, b) => a - b); const m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
+  const out = [];
+  for (const p of P.presets) {
+    if (p.refresh?.fixed) continue;
+    const c = windows.map((w) => countOf(p, w));
+    const med = median(c);
+    const rare = med < t.rareBelowPer6000;
+    p.refresh = {
+      minCount: rare ? t.minFamilyRare : t.minFamily, rare,
+      rarity: { medianPer6000Blocks: med, windowCounts: c, windows: windows.map((w) => w.name),
+        basis: 'calls matched by entry points + segment (exact family key where the scan has addresses); shielded by segment where the scan has no input/output counts; other types by shape' },
+    };
+    out.push({ id: p.id, counts: c, median: med, rare });
+  }
+  return out;
 }

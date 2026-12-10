@@ -38,6 +38,7 @@
     {
       "id": "transfer_guaranteed",
       "label": "Unshielded transfer",
+      "what": "an unshielded transfer, 1 input and 2 outputs in the guaranteed segment, writing ~500 B of state, e.g. paying NIGHT to another address with change back",
       "group": "transfer",
       "source": {
         "net": "mainnet",
@@ -103,6 +104,7 @@
     {
       "id": "call_light",
       "label": "Contract call, light",
+      "what": "a call writing ~300 B of state, e.g. bumping a counter or setting a flag",
       "group": "contract",
       "source": {
         "net": "mainnet",
@@ -168,6 +170,7 @@
     {
       "id": "call_typical",
       "label": "Contract call, typical",
+      "what": "a call writing ~400 B of state, e.g. updating a few ledger fields",
       "group": "contract",
       "source": {
         "net": "mainnet",
@@ -234,6 +237,7 @@
     {
       "id": "call_heavy_state",
       "label": "Contract call, heavy state write",
+      "what": "a call writing ~7.4 KB of state, e.g. an NFT mint with metadata",
       "group": "contract",
       "source": {
         "net": "mainnet",
@@ -300,6 +304,7 @@
     {
       "id": "call_c2c",
       "label": "Contract-to-contract call (emits an event)",
+      "what": "a call into a second contract writing ~0 B of state net, since it deletes as much as it writes, e.g. settling a pending cross-contract request",
       "group": "contract",
       "source": {
         "net": "mainnet",
@@ -365,6 +370,7 @@
     {
       "id": "call_event",
       "label": "Contract call that emits an event",
+      "what": "a call writing ~400 B of state and emitting an event, e.g. answering a request that another party watches for",
       "group": "contract",
       "source": {
         "net": "mainnet",
@@ -430,6 +436,7 @@
     {
       "id": "shielded_transfer_2",
       "label": "Shielded transfer, 2 outputs",
+      "what": "a shielded transfer, 1 input and 2 outputs in a fallible offer, writing ~1.0 KB of state, e.g. paying a shielded token with change back to the sender",
       "group": "transfer",
       "source": {
         "net": "mainnet",
@@ -494,6 +501,7 @@
     {
       "id": "deploy_small",
       "label": "Contract deployment, small",
+      "what": "a deployment writing ~4.4 KB of initial state",
       "group": "contract",
       "source": {
         "net": "mainnet",
@@ -553,6 +561,7 @@
     {
       "id": "deploy_medium",
       "label": "Contract deployment, medium",
+      "what": "a deployment writing ~23.5 KB of initial state",
       "group": "contract",
       "source": {
         "net": "mainnet",
@@ -610,6 +619,7 @@
     {
       "id": "deploy_large",
       "label": "Contract deployment, large",
+      "what": "a deployment writing ~31.3 KB of initial state",
       "group": "contract",
       "source": {
         "net": "mainnet",

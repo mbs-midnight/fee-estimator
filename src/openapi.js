@@ -8,8 +8,8 @@ import { responseFields, readyMadeCalls } from './sizing.js';
 
 // Shared by the 200 and 422 answers; everything else in responseFields() is the
 // 200's, except the fields marked "HTTP 422 only" or "HTTP 400 only".
-const BASE = new Set(['ok', 'notes[]', 'inputs', 'parameters', 'modelVersion', 'apiVersion', 'pageUrl', 'method', 'commit']);
-const IN_400 = new Set(['ok', 'errors[]', 'apiVersion', 'docs']);
+const BASE = new Set(['ok', 'notes[]', 'nextSteps[]', 'inputs', 'parameters', 'modelVersion', 'apiVersion', 'pageUrl', 'method', 'commit']);
+const IN_400 = new Set(['ok', 'errors[]', 'nextSteps[]', 'apiVersion', 'docs']);
 // Numbers that are always finite. Every other computed number is null when it
 // isn't (for example the runway with no burn).
 const NEVER_NULL = new Set(['wallets.txInFlightAtPeak', 'wallets.walletCount', 'wallets.utxoCountPerWallet', 'wallets.utxoCount', 'constraints.bufferPct', 'feePerTransaction[].txPerDay']);
@@ -55,7 +55,7 @@ function objectSchema(fields, status) {
 export function queryParameters(params, presets) {
   const parameters = apiParameters(params, presets).map((p) => ({
     name: p.name, in: 'query', required: !!p.required,
-    description: `${cap(p.meaning)}.${p.name === 'tx' ? ` Types: ${presets.presets.map((x) => `\`${x.id}\``).join(', ')}; ${Object.entries(PRESET_ALIASES).map(([o, n]) => `\`${o}\` is read as \`${n}\``).join(', ')}.` : ''} Unit: ${p.unit}. Default: ${p.default.replace(/`/g, '').replace(' (see below)', ' (see sizing.md)')}.`,
+    description: `${cap(p.meaning)}.${p.name === 'tx' ? ` Types: ${presets.presets.map((x) => `\`${x.id}\` (${x.what})`).join('; ')}; ${Object.entries(PRESET_ALIASES).map(([o, n]) => `\`${o}\` is read as \`${n}\``).join(', ')}.` : ''} Unit: ${p.unit}. Default: ${p.default.replace(/`/g, '').replace(' (see below)', ' (see sizing.md)')}.`,
     ...(p.name === 'tx' ? { style: 'form', explode: true } : {}),
     schema: { ...p.schema, ...(p.defaultValue != null ? { default: p.defaultValue } : {}) },
     'x-unit': p.unit,

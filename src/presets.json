@@ -38,7 +38,7 @@
     {
       "id": "transfer_guaranteed",
       "label": "Unshielded transfer",
-      "what": "an unshielded transfer writing ~500 B of state, e.g. paying NIGHT or a token to another address",
+      "what": "an unshielded transfer, 1 input and 2 outputs in the guaranteed segment, writing ~500 B of state, e.g. paying NIGHT to another address with change back",
       "group": "transfer",
       "source": {
         "net": "mainnet",
@@ -104,7 +104,7 @@
     {
       "id": "call_light",
       "label": "Contract call, light",
-      "what": "a call writing ~300 B of state, e.g. checking a proof and setting a flag or bumping a counter",
+      "what": "a call writing ~300 B of state, e.g. bumping a counter or setting a flag",
       "group": "contract",
       "source": {
         "net": "mainnet",
@@ -436,7 +436,7 @@
     {
       "id": "shielded_transfer_2",
       "label": "Shielded transfer, 2 outputs",
-      "what": "a shielded transfer writing ~1.0 KB of state, e.g. paying a shielded token with change back to the sender",
+      "what": "a shielded transfer, 1 input and 2 outputs in a fallible offer, writing ~1.0 KB of state, e.g. paying a shielded token with change back to the sender",
       "group": "transfer",
       "source": {
         "net": "mainnet",
@@ -501,7 +501,7 @@
     {
       "id": "deploy_small",
       "label": "Contract deployment, small",
-      "what": "a deployment writing ~4.4 KB of initial state, e.g. a counter or a small registry with a few circuits",
+      "what": "a deployment writing ~4.4 KB of initial state",
       "group": "contract",
       "source": {
         "net": "mainnet",
@@ -561,7 +561,7 @@
     {
       "id": "deploy_medium",
       "label": "Contract deployment, medium",
-      "what": "a deployment writing ~23.5 KB of initial state, e.g. a token or voting contract with many circuits",
+      "what": "a deployment writing ~23.5 KB of initial state",
       "group": "contract",
       "source": {
         "net": "mainnet",
@@ -619,7 +619,7 @@
     {
       "id": "deploy_large",
       "label": "Contract deployment, large",
-      "what": "a deployment writing ~31.3 KB of initial state, e.g. a multi-feature DApp contract with dozens of circuits",
+      "what": "a deployment writing ~31.3 KB of initial state",
       "group": "contract",
       "source": {
         "net": "mainnet",

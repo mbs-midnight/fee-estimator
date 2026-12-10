@@ -10,7 +10,7 @@ import { respond } from '../api/estimate.js';
 import { estimateNightTool } from './mcp.js';
 import { openapiSpec } from './openapi.js';
 import { sizingMarkdown, UNKNOWN_TYPE } from './sizing.js';
-import { approxBytes } from './copy.js';
+import { approxBytes, presetWhat } from './copy.js';
 import { CARDANO_WAIT_HOURS, DOCS_CNIGHT, SPLIT_TOOL, rampHours } from './estimate.js';
 
 const params = JSON.parse(readFileSync(new URL('./params.json', import.meta.url), 'utf8'));
@@ -83,13 +83,19 @@ test('nextSteps for an estimate: register once, wait, split, wait, ramp, headroo
   }
 });
 
-test('every preset has its "what this type is" line: bytes written and an example', () => {
+test('every preset has its "what this type is" line: bytes written, and an example except for deploys', () => {
   for (const p of presets.presets) {
-    assert.equal(typeof p.what, 'string', p.id);
+    assert.equal(p.what, presetWhat(p.id, p.source.bytesWritten), p.id);
     assert.ok(p.what.includes(`${approxBytes(p.source.bytesWritten)} of`), `${p.id}: "${p.what}" vs ${p.source.bytesWritten} B written`);
-    assert.match(p.what, /, e\.g\. \S/, p.id);
+    if (p.id.startsWith('deploy')) {
+      // Deploys differ only in initial state: read, compute and churn are the same for every deploy.
+      assert.equal(p.what, `a deployment writing ${approxBytes(p.source.bytesWritten)} of initial state`, p.id);
+      assert.doesNotMatch(p.what, /circuit/, p.id);
+    } else assert.match(p.what, /, e\.g\. \S/, p.id);
   }
   assert.equal(presets.presets.find((p) => p.id === 'call_heavy_state').what, 'a call writing ~7.4 KB of state, e.g. an NFT mint with metadata');
+  assert.match(presets.presets.find((p) => p.id === 'transfer_guaranteed').what, /guaranteed segment/);
+  assert.match(presets.presets.find((p) => p.id === 'shielded_transfer_2').what, /fallible offer/);
 });
 
 test('the line is in the tool\'s tx description, openapi.json, sizing.md and every feePerTransaction', () => {

@@ -1,6 +1,7 @@
 // lib.mjs -- the refresh jobs' decision rules, as pure functions so they can be
 // unit-tested without network access (scripts/refresh/lib.test.mjs).
 import { classifyFactors, feeDust, FACTOR_DIMS } from '../../src/model.js';
+import { approxBytes, APPROX_BYTES_RE } from '../../src/copy.js';
 
 // ---- thresholds (agreed 2026-12-05) -------------------------------------------
 export const THRESHOLDS = {
@@ -205,6 +206,8 @@ export function updatePresets(committed, rows, state, { price, factors, now, win
           feeSpeck: cand.fee, exactFeeSpeck: cand.exactFee, price: cand.price, factors: cand.factors,
         };
         p.frac = frac;
+        // Its "what this type is" line keeps the new source's bytes written.
+        if (p.what) p.what = p.what.replace(APPROX_BYTES_RE, approxBytes(cand.abs.bytes_written));
         p.note = `Median-fee transaction of ${fmtN(n)} in its family (${p.familyLabel}) in blocks ${fmtN(window[0])}–${fmtN(window[1])}.`;
         p.status = { state: 'measured', updatedAt: now, window, familyCount: n };
         citedRows.push(cand);

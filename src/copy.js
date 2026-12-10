@@ -74,3 +74,9 @@ export function deployScaleLine(presets, fee) {
   const kb = (b) => (b / 1000).toFixed(1);
   return `Deploy cost scales with the contract's initial state (bytes written): ${sizes.map((p) => `${p.id.replace('deploy_', '')} (~${kb(p.source.bytesWritten)} KB) about ${fee(p).toFixed(1)} DUST`).join(', ')}.`;
 }
+
+// "~400 B" or "~7.4 KB": the bytes of state a preset writes, as its `what` line
+// in presets.json says it. The daily refresh rewrites the figure when it re-pins a
+// preset (scripts/refresh/lib.mjs), and a test checks every line against its source.
+export const approxBytes = (n) => (n < 1000 ? `~${Math.round(n / 100) * 100} B` : `~${(n / 1000).toFixed(1)} KB`);
+export const APPROX_BYTES_RE = /~\d+(?:\.\d)? K?B/;

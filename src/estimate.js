@@ -2,7 +2,7 @@
 // the page's shareable URL (App.jsx), and the worked examples in /sizing.md. The
 // numbers always come from budget() in model.js; this file only parses, applies the
 // page's defaults, and shapes the answer.
-import { budget, feeDust, dustRates } from './model.js';
+import { budget, feeDust, dustRates, blocksToMultiply } from './model.js';
 
 export const SITE = 'https://night-fee-estimator.vercel.app';
 // The MCP server: remote at /mcp; setup for every client, and the stdio package.
@@ -212,7 +212,7 @@ export function estimate(inputs, { params, presets }) {
     dailyDustGeneration: r(b.dailyGeneration, 4),
     txPerDay: r(b.txPerDay, 4),
     averageFeeDust: r(b.avgFee, 6),
-    feePerTransaction: b.priced.map((p) => ({ presetId: p.presetId, label: by[p.presetId].label, txPerDay: p.txPerDay, feeDust: r(p.fee, 6), dailyDust: r(p.dailyDust, 4) })),
+    feePerTransaction: b.priced.map((p) => ({ presetId: p.presetId, label: by[p.presetId].label, what: by[p.presetId].what, txPerDay: p.txPerDay, feeDust: r(p.fee, 6), dailyDust: r(p.dailyDust, 4) })),
     wallets: {
       txInFlightAtPeak: b.concurrent, walletCount: b.walletsNeeded, utxoCountPerWallet: b.utxos, utxoCount: b.totalUtxos,
       nightPerWallet: r(b.nightPerWallet, 2), nightPerUtxo: r(b.nightPerUtxo, 2), dustPerUtxoWhenFull: r(b.utxoReservoirDust, 4), largestFeeDust: r(b.maxFee, 6),
@@ -226,14 +226,64 @@ export function estimate(inputs, { params, presets }) {
   };
 }
 
+// What to do with an answer, in order, one plain sentence with a link each. The
+// numbers come from the answer itself (and, for the fee spike, the same inputs at
+// twice the price), so an assistant can relay the steps as they are.
+export const DOCS_CNIGHT = 'https://docs.midnight.network/guides/manage-dust#dust-from-night-held-on-cardano';
+export const SPLIT_TOOL = 'https://github.com/mbs-midnight/night-sponsor-kit#readme';
+export const CARDANO_WAIT_HOURS = 12; // Midnight's stability delay for Cardano registrations and cNIGHT moves
+const fmt = (n, d = 2) => (Number.isFinite(n) ? n.toLocaleString('en-US', { maximumFractionDigits: d }) : '∞');
+const hoursText = (h) => (h < 48 ? `about ${fmt(Math.ceil(h), 0)} h` : `about ${fmt(Math.ceil(h), 0)} h (${fmt(h / 24, 1)} days)`);
+
+// Hours from the split being seen until every UTXO is ready. Sized by daily burn,
+// a UTXO is ready once it holds its share of the worst stretch (or the largest fee,
+// if more); sized by a peak, only when full. The same rule as night-sponsor-kit's plan.
+export function rampHours(body) {
+  const { dustPerNightPerDay, timeToCapSeconds } = body.parameters.dust;
+  const capHours = timeToCapSeconds / 3600;
+  if (body.sizedBy !== 'daily burn') return { hours: capHours, readyAt: 'full' };
+  const perUtxoPerDay = body.wallets.nightPerUtxo * dustPerNightPerDay;
+  const share = Math.max(body.wallets.largestFeeDust ?? 0, (body.reservoir.usedByWorstStretchDust ?? 0) / body.wallets.utxoCount);
+  const hours = perUtxoPerDay > 0 ? Math.min(capHours, (share / perUtxoPerDay) * 24) : capHours;
+  return { hours, readyAt: 'share' };
+}
+
+export function nextSteps(status, body, inputs, ctx) {
+  if (status === 400) return [`Fix the inputs listed in errors and call again; every parameter, its unit and its default are at ${SITE}/sizing.md.`];
+  if (status === 422) return [`Fix the inconsistency in error.message and call again; how the peak inputs fit together is at ${SITE}/sizing.md.`];
+  const w = body.wallets, wait = CARDANO_WAIT_HOURS;
+  if (!(body.recommendedNight > 0)) return [`This mix burns no DUST, so there is no NIGHT to hold or register; enter the transactions the app sends each day (${body.pageUrl}).`];
+  const wallets = w.walletCount === 1 ? 'the wallet' : `each of the ${fmt(w.walletCount, 0)} wallets`;
+  const ramp = rampHours(body);
+  const doubled = estimate({ ...inputs, priceMultiple: inputs.priceMultiple * 2 }, ctx);
+  const doubleMin = Math.round(blocksToMultiply(2, 0.75, ctx.params.priceAdjustmentA) * ctx.params.blockTimeS / 60);
+  const spikeUrl = `${SITE}/?${toQuery({ ...inputs, priceMultiple: inputs.priceMultiple * 2 }, ctx.params, { withTx: true })}`;
+  return [
+    `Register the cNIGHT in ${wallets} once in the cNIGHT-generates-DUST (cNgD) DApp: one registration per stake address, and never register again while you wait, because a second registration for the same stake address stops DUST for both (${DOCS_CNIGHT}).`,
+    `Wait about ${wait} h until Midnight sees the registration (${DOCS_CNIGHT}).`,
+    w.utxoCount > 1
+      ? `Then split the cNIGHT into ${fmt(w.utxoCount, 0)} equal UTXOs of about ${fmt(w.nightPerUtxo)} NIGHT${w.walletCount > 1 ? ` (${fmt(w.utxoCountPerWallet, 0)} in each wallet)` : ''}, at an address with the registered stake key, because registration merged it into one UTXO and each UTXO carries one transaction in flight (${SPLIT_TOOL}).`
+      : `No split is needed: the plan is one UTXO of about ${fmt(w.nightPerUtxo)} NIGHT, which is what registration leaves (${SPLIT_TOOL}).`,
+    ...(w.utxoCount > 1 ? [`Wait about ${wait} h more until Midnight sees the split (${DOCS_CNIGHT}).`] : []),
+    `Then the DUST ramps up from zero: ${ramp.readyAt === 'full' ? 'this plan is sized by a peak, so it is ready when every UTXO is full' : 'this plan is sized by daily burn, so it is ready when every UTXO holds its share of the worst stretch'}, ${hoursText(ramp.hours)} after the ${w.utxoCount > 1 ? 'split' : 'registration'} is seen and ${hoursText(ramp.hours + wait * (w.utxoCount > 1 ? 2 : 1))} after you register (${body.pageUrl}).`,
+    `Keep headroom for fee spikes: busy blocks can double the price in about ${doubleMin} minutes, and at twice today's price this mix needs about ${fmt(doubled.recommendedNight)} NIGHT instead of ${fmt(body.recommendedNight)} (${spikeUrl}).`,
+  ];
+}
+
 // The API's answer for a query (URLSearchParams): HTTP status and JSON body. Used
 // by GET /api/estimate, the MCP tool, and the examples in sizing.md and openapi.json.
 export function answer(query, ctx) {
   const { inputs, errors, notes } = parseQuery(query, ctx, { requireTx: true });
-  if (errors.length) return { status: 400, body: { ok: false, errors, apiVersion: API_VERSION, docs: `${SITE}/sizing.md` } };
+  if (errors.length) {
+    const body = { ok: false, errors, apiVersion: API_VERSION, docs: `${SITE}/sizing.md` };
+    body.nextSteps = nextSteps(400, body, null, ctx);
+    return { status: 400, body };
+  }
   const body = estimate(inputs, ctx);
+  const status = body.ok ? 200 : 422;
   body.notes = notes;
-  return { status: body.ok ? 200 : 422, body };
+  body.nextSteps = nextSteps(status, body, inputs, ctx);
+  return { status, body };
 }
 
 // For the browser: inputs from location.search, falling back to defaults on any error.

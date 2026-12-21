@@ -172,7 +172,9 @@ for its "data as of" stamp and banners:
 | `upgrade_detected` (parameters don't decode, or protocolVersion changed) | at once: Midnight's network was upgraded (protocol version *n*) around *date*; figures are from *date* |
 | `gate_failed`, anything else | only once the last good check is more than 3 days old |
 
-Each failure class opens (or comments on) one issue labeled `refresh`; source,
+Each failure class opens (or comments on) one issue labeled `refresh`, assigned
+to `mbs-midnight` when it opens (`REFRESH_ASSIGNEE` overrides) so that it and
+every later comment notify someone; source,
 schema and gate issues close themselves on the next good run. From 2027-01-20,
 while `INDEXER_URL` still points at the current provider, each run also updates
 a reminder issue: that provider shuts down on 2027-01-31. Each run's summary

@@ -22,6 +22,8 @@ const hb = {
   // Start of the current failure streak of this class.
   failingSince: st.ok ? null : (prev.status === status ? prev.failingSince : st.checkedAt),
   dataAsOf: st.dataAsOf ?? prev.dataAsOf ?? null,
+  // protocolVersion change behind an upgrade_detected status: { from, to, height }.
+  upgrade: st.ok ? null : (st.upgrade ?? null),
   live: st.live ?? prev.live ?? null,
   changed: st.changed,
   reminder: st.reminder ?? null,

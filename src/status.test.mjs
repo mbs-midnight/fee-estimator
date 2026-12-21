@@ -27,6 +27,19 @@ test('schema_mismatch and upgrade_detected show at once', () => {
   assert.equal(banner(hb({ status: 'upgrade_detected', failingSince: '2026-12-10T05:00:00Z' }), params, now).kind, 'upgrade_detected');
 });
 
+test('upgrade_detected says network (not ledger), with the protocol version and the figures date', () => {
+  const b = banner(hb({ status: 'upgrade_detected', failingSince: '2026-12-11T21:59:37Z', lastOkAt: '2026-12-10T20:55:41Z',
+    upgrade: { from: 2001100, to: 2001300, height: 3843283 } }), params, Date.parse('2026-12-21T12:00:00Z'));
+  assert.equal(b.text, 'Midnight’s network was upgraded (protocol version 2001300) around 11 Dec 2026. Figures are from 10 Dec 2026, from before the upgrade, and may no longer match what the network charges.');
+  assert.doesNotMatch(b.text, /ledger/i);
+  // Heartbeats written before the upgrade field: the version comes from detail.
+  const old = banner(hb({ status: 'upgrade_detected', failingSince: '2026-12-11T21:59:37Z', detail: 'protocolVersion changed from 2001100 to 2001300 (block 3971167)' }), params, now);
+  assert.match(old.text, /^Midnight’s network was upgraded \(protocol version 2001300\) around 11 Dec 2026\. Figures are from /);
+  // Parameters that stop decoding carry no version: no parenthesis.
+  const dec = banner(hb({ status: 'upgrade_detected', failingSince: '2026-12-11T21:59:37Z', detail: "ledgerParameters at block 1 don't decode" }), params, now);
+  assert.match(dec.text, /^Midnight’s network was upgraded around 11 Dec 2026\. Figures are from /);
+});
+
 test('gate_failed or unclassified: banner only after the stale window', () => {
   assert.equal(banner(hb({ status: 'gate_failed' }), params, now), null);
   const old = hb({ status: 'error', lastOkAt: '2026-12-06T05:00:00Z' });

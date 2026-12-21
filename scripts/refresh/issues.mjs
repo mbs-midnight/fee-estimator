@@ -13,7 +13,7 @@ const LABEL = 'refresh';
 const TITLES = {
   source_unavailable: 'Refresh: data source unavailable',
   schema_mismatch: 'Refresh: data source schema mismatch',
-  upgrade_detected: 'Ledger upgrade detected',
+  upgrade_detected: 'Refresh: network upgrade detected',
   gate_failed: 'Refresh: validation gate failed',
   error: 'Refresh: unclassified failure',
   reminder: 'Data source shuts down 2027-01-31: switch INDEXER_URL',
@@ -41,7 +41,7 @@ if (cls) {
     st.gate && !st.gate.pass ? `\nGate failures:\n${st.gate.failures.map((f) => `- ${f}`).join('\n')}` : '',
     `\nNothing was committed; the page keeps serving the last good data${cls === 'gate_failed' ? '' : ' and shows a banner for this class'}.`,
     `Run: ${run}`,
-    cls === 'upgrade_detected' ? '\nNext: check the ledger release, bump @midnightntwrk/ledger-v* in package.json, re-run `npm run netparams -- --boundary`, then rescan.' : '',
+    cls === 'upgrade_detected' ? '\nNext: follow README "Accepting a network upgrade". This issue does not close itself.' : '',
     cls === 'source_unavailable' ? '\nNext: if the provider is gone for good, point INDEXER_URL (and INDEXER_AUTH_HEADER / INDEXER_AUTH_VALUE) at a replacement; see README "Data source".' : '',
   ].join('\n');
   upsert(TITLES[cls], body);

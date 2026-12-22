@@ -39,7 +39,7 @@ mkdirSync(path('data/scan'), { recursive: true });
 const readProxy = () => (existsSync(path('data/inflight_proxy.json')) ? readJson('data/inflight_proxy.json') : null);
 const SAMPLES = 24, SAMPLE_SPACING = 600, BLOCK_TIME_SPAN = 1000;
 const SCAN_BLOCKS = Number(process.env.REFRESH_SCAN_BLOCKS || 6000); // override only for testing
-const status = { mode, ok: false, failureClass: null, detail: null, checkedAt: new Date().toISOString(), changed: false, reasons: [], requests: {} };
+const status = { mode, ok: false, failureClass: null, detail: null, upgrade: null, checkedAt: new Date().toISOString(), changed: false, reasons: [], requests: {} };
 const childRequests = { scan: 0 };
 
 function run(cmd, args) {
@@ -71,6 +71,7 @@ async function daily() {
   try { tipParams = decodeParams(tip.ledgerParameters); }
   catch (e) { throw new UpgradeDetected(`ledgerParameters at block ${tip.height} don't decode with ${committed.decoder}: ${String(e.message).slice(0, 160)}`); }
   if (tip.protocolVersion !== committed.block.protocolVersion) {
+    status.upgrade = { from: committed.block.protocolVersion, to: tip.protocolVersion, height: tip.height };
     throw new UpgradeDetected(`protocolVersion changed from ${committed.block.protocolVersion} to ${tip.protocolVersion} (block ${tip.height})`);
   }
 

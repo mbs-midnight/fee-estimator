@@ -3,7 +3,8 @@
 // raw.githubusercontent.com at run time (no indexer calls from the browser).
 //
 // last_checked.json: { checkedAt, status: 'ok' | failure class, lastOkAt,
-//   failingSince, verifiedTip: { height, time }, dataAsOf: { height, time } }
+//   failingSince, verifiedTip: { height, time }, dataAsOf: { height, time },
+//   upgrade: { from, to, height } | null }
 
 export const HEARTBEAT_URL = 'https://raw.githubusercontent.com/mbs-midnight/fee-estimator/heartbeat/last_checked.json';
 export const STALE_DAYS = 3;
@@ -16,6 +17,14 @@ const day = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric',
 export function dataAsOf(heartbeat, params) {
   if (heartbeat?.lastOkAt) return { time: heartbeat.lastOkAt, height: heartbeat.lastOkTip?.height ?? params.height, verified: true };
   return { time: params.timestamp, height: params.height, verified: false };
+}
+
+// The protocol version the network moved to: the heartbeat's `upgrade` field,
+// or, for heartbeats written before it existed, the number in `detail`.
+export function upgradeVersion(heartbeat) {
+  if (heartbeat?.upgrade?.to != null) return heartbeat.upgrade.to;
+  const m = /protocolVersion changed from \d+ to (\d+)/.exec(heartbeat?.detail ?? '');
+  return m ? Number(m[1]) : null;
 }
 
 // Which banner to show, if any. Classified failures show at once; anything
@@ -40,8 +49,12 @@ export function banner(heartbeat, params, now = Date.now()) {
       return { kind: 'source_unavailable', text: `The data source for this tool went offline on ${since}. Figures are from ${figures}; the DUST mechanics haven’t changed, but fees and the fee scenario may have.` };
     case 'schema_mismatch':
       return { kind: 'schema_mismatch', text: `The data source changed its format on ${since}, so this tool can’t refresh. Figures are from ${figures}; the DUST mechanics haven’t changed, but fees and the fee scenario may have.` };
-    case 'upgrade_detected':
-      return { kind: 'upgrade_detected', text: `Midnight’s ledger was upgraded around ${since}. Figures are from ${figures}, under the previous ledger, and may no longer match what the network charges.` };
+    case 'upgrade_detected': {
+      // The trigger is a protocolVersion change (a runtime upgrade), which need
+      // not change the ledger, so the text says "network".
+      const to = upgradeVersion(heartbeat);
+      return { kind: 'upgrade_detected', text: `Midnight’s network was upgraded${to ? ` (protocol version ${to})` : ''} around ${since}. Figures are from ${figures}, from before the upgrade, and may no longer match what the network charges.` };
+    }
     default: {
       const last = heartbeat.lastOkAt ? Date.parse(heartbeat.lastOkAt) : null;
       if (last != null && now - last <= STALE_DAYS * 86400000) return null;

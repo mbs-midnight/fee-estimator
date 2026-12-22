@@ -169,15 +169,44 @@ for its "data as of" stamp and banners:
 |---|---|
 | `source_unavailable` (DNS, 401/403/404/410, repeated 5xx/429, non-JSON) | at once: the data source went offline on *date*; figures are from *date* |
 | `schema_mismatch` (GraphQL validation errors, missing types) | at once |
-| `upgrade_detected` (parameters don't decode, or protocolVersion changed) | at once |
+| `upgrade_detected` (parameters don't decode, or protocolVersion changed) | at once: Midnight's network was upgraded (protocol version *n*) around *date*; figures are from *date* |
 | `gate_failed`, anything else | only once the last good check is more than 3 days old |
 
-Each failure class opens (or comments on) one issue labeled `refresh`; source,
+Each failure class opens (or comments on) one issue labeled `refresh`, assigned
+to `mbs-midnight` when it opens (`REFRESH_ASSIGNEE` overrides) so that it and
+every later comment notify someone; source,
 schema and gate issues close themselves on the next good run. From 2027-01-20,
 while `INDEXER_URL` still points at the current provider, each run also updates
 a reminder issue: that provider shuts down on 2027-01-31. Each run's summary
 lists its indexer requests: about 5 for a daily run and 765 for a weekly one,
 ~3,450 a month.
+
+### Accepting a network upgrade
+
+`upgrade_detected` stops every refresh until someone accepts the new protocol
+version, and its issue does not close itself. A protocolVersion change is a
+runtime upgrade; it need not change the ledger or the fees.
+
+1. Find the release: protocolVersion is the runtime's `spec_version`
+   (2001300 = node 2.1.300, see midnight-node's releases). Read its notes and
+   the notes of any ledger version it ships for changes to fees, ledger
+   parameters, DUST generation or the cost model. Find the first block on the
+   new version (binary search on `block { protocolVersion }`).
+2. If the ledger version changed, bump `@midnightntwrk/ledger-v*` in
+   `package.json` to the one the node ships.
+3. Check with data: `npm run scan` on 6,000 blocks from the first upgraded
+   block, then `npm run analyze`; the weekly gate must pass (`gate()` in
+   `scripts/refresh/lib.mjs`). If DUST generation could be affected, run
+   `scripts/verify_dust_generation.mjs` (at least 6 h of samples).
+4. Accept: `npm run netparams -- --boundary`, then
+   `node --env-file=.env.mainnet scripts/refresh/run.mjs daily --force`, which
+   rewrites `data/mainnet_params.json` (the protocolVersion baseline),
+   `data/regimes.json` and `src/params.json`. Restore
+   `data/mainnet_l9_summary.json` if `analyze` changed it, run `npm test`, and
+   open a PR that closes the issue.
+
+If step 1 or 3 shows a change to fees or generation, stop: the model or the
+presets need work first.
 
 ## Data source
 

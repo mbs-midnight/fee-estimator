@@ -21,6 +21,7 @@ import { mkdirSync, readFileSync, writeFileSync, appendFileSync, existsSync, unl
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { gql, stats as indexerStats } from './lib/chain.mjs';
+import { samplingWindow } from './lib/dustgen_window.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const DIR = process.env.DUSTGEN_DIR ?? join(here, '..', 'data', 'scan', 'dustgen');
@@ -108,12 +109,11 @@ async function sample() {
   for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sig, () => process.exit(130));
   const saved = readSamples();
   const baseRequests = saved.at(-1)?.requests ?? 0;
-  const firstAt = saved.length ? Date.parse(saved[0].at) : null;
-  const deadline = () => (firstAt ?? Date.now()) + RUN_HOURS * 3_600_000;
+  const win = samplingWindow(saved, RUN_HOURS);
   let last = saved.length ? Date.parse(saved.at(-1).at) : null;
   let i = saved.length;
-  if (saved.length) console.log(`${new Date().toISOString()} resuming: ${saved.length} saved samples, first ${saved[0].at}, last ${saved.at(-1).at}, window ends ${new Date(deadline()).toISOString()}`);
-  if (last != null && last >= deadline()) { console.log('window already complete; nothing to do'); return; }
+  if (saved.length) console.log(`${new Date().toISOString()} resuming: ${saved.length} saved samples, first ${saved[0].at}, last ${saved.at(-1).at}, window ends ${new Date(win.end()).toISOString()}`);
+  if (win.done(last)) { console.log('window already complete; nothing to do'); return; }
   for (;;) {
     if (last != null) {
       const wait = last + EVERY_MS - Date.now();
@@ -126,7 +126,8 @@ async function sample() {
     appendFileSync(join(DIR, 'samples.jsonl'), JSON.stringify({ i, at: at.toISOString(), rows, error, requests }) + '\n');
     console.log(`${at.toISOString()} sample ${i + 1}${error ? ' ERROR ' + error : ''} (indexer requests ${requests} in total)`);
     last = at.getTime(); i++;
-    if (last >= deadline()) break;
+    win.taken(last);
+    if (win.done(last)) break;
   }
 }
 

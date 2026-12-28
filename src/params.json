@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-21T18:25:44.963Z",
+  "generatedAt": "2026-12-28T14:31:38.032Z",
   "network": "mainnet",
   "ledger": "ledger 9 (9.1.0.x)",
   "decoder": "@midnightntwrk/ledger-v9 1.0.2",
@@ -26,12 +26,12 @@
   },
   "blockTimeS": 6.48,
   "inflightProxy": {
-    "p90S": 42,
-    "medianS": 36,
-    "n": 1239,
+    "p90S": 48,
+    "medianS": 36.001,
+    "n": 4521,
     "window": [
-      3765549,
-      3767548
+      4058951,
+      4064950
     ]
   },
   "blockTime": {

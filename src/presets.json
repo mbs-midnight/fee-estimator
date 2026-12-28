@@ -71,14 +71,14 @@
       "familyKey": "transfer:1in-2out:guaranteed",
       "familyLabel": "unshielded transfer, 1 in / 2 out, guaranteed",
       "status": {
-        "state": "carried",
+        "state": "measured",
         "updatedAt": "2026-12-06T03:45:08.819Z",
         "window": [
           3740181,
           3758180
         ],
         "familyCount": null,
-        "carriedSince": "2026-12-07T17:09:53.196Z"
+        "reconfirmedAt": "2026-12-28T14:28:36.220Z"
       },
       "refresh": {
         "minCount": 5,
@@ -338,13 +338,14 @@
       "familyKey": "call:909b3502c907e83a7351318c391fb396f40d8b83f1ff956f0164f1f4aa50137c/submitNative+05d93f08c4faca911c32a047538bc4da08854773e405107eaf3daff3636f8f9b/signBidirectional:guaranteed",
       "familyLabel": "submitNative + signBidirectional (guaranteed)",
       "status": {
-        "state": "measured",
+        "state": "carried",
         "updatedAt": "2026-12-06T03:45:08.819Z",
         "window": [
           3740181,
           3758180
         ],
-        "familyCount": null
+        "familyCount": null,
+        "carriedSince": "2026-12-28T14:28:36.220Z"
       },
       "refresh": {
         "minCount": 5,
@@ -436,19 +437,19 @@
     {
       "id": "shielded_transfer_2",
       "label": "Shielded transfer, 2 outputs",
-      "what": "a shielded transfer, 1 input and 2 outputs in a fallible offer, writing ~1.0 KB of state, e.g. paying a shielded token with change back to the sender",
+      "what": "a shielded transfer, 1 input and 2 outputs in a fallible offer, writing ~1.2 KB of state, e.g. paying a shielded token with change back to the sender",
       "group": "transfer",
       "source": {
         "net": "mainnet",
-        "height": 3750770,
-        "hash": "e1257185146c622ae938ba5f1e4f9dbcf04cdf92fbbbf922181971cba6d3c477",
-        "bytes": 30755,
-        "bytesWritten": 1024,
+        "height": 4062358,
+        "hash": "f1eb9b457125a092f9f5d251ca1ddd1086424cf72a250224aa570c83d71ded90",
+        "bytes": 33750,
+        "bytesWritten": 1152,
         "kind": "transfer",
         "class": "shielded",
-        "familySize": null,
-        "feeSpeck": "670381485714286",
-        "exactFeeSpeck": "670381485714286",
+        "familySize": 29,
+        "feeSpeck": "749319771428572",
+        "exactFeeSpeck": "749319771428572",
         "price": 10,
         "factors": {
           "read": 0.5714285714285714,
@@ -456,26 +457,26 @@
           "block": 0.5714285714285714,
           "write": 2.2857142857142856
         },
-        "time": "2026-12-05T11:08:42.000Z"
+        "time": "2026-12-28T09:46:18.000Z"
       },
       "frac": {
-        "read_time": 0.0042075,
-        "compute_time": 0.0116728055925,
-        "block_usage": 0.030687,
-        "bytes_written": 0.02048,
-        "bytes_churned": 0.00117744
+        "read_time": 0.00459,
+        "compute_time": 0.012802477565,
+        "block_usage": 0.033682,
+        "bytes_written": 0.02304,
+        "bytes_churned": 0.00132224
       },
-      "note": "1 shielded input, 2 outputs, in a fallible offer. Median of 153 shielded transfers on mainnet; the proofs make them ~30 KB.",
+      "note": "Median-fee transaction of 29 in its family (shielded transfer, 1 in / 2 out, fallible) in blocks 4,058,951–4,064,950.",
       "familyKey": "shielded:1in-2out:fallible",
       "familyLabel": "shielded transfer, 1 in / 2 out, fallible",
       "status": {
         "state": "measured",
-        "updatedAt": "2026-12-06T03:45:08.819Z",
+        "updatedAt": "2026-12-28T14:28:36.220Z",
         "window": [
-          3740181,
-          3758180
+          4058951,
+          4064950
         ],
-        "familyCount": null
+        "familyCount": 29
       },
       "refresh": {
         "minCount": 5,

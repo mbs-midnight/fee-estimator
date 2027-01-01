@@ -1,0 +1,4 @@
+{
+  "note": "Monthly commit so GitHub keeps scheduled workflows enabled (public repos disable them after 60 days without activity). vercel.json skips the deploy for a commit that touches only this file.",
+  "at": "2027-01-01T14:58:17Z"
+}

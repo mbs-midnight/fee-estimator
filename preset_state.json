@@ -1,0 +1,49 @@
+{
+  "updatedAt": "2026-12-28T14:28:36.220Z",
+  "window": [
+    4058951,
+    4064950
+  ],
+  "presets": {
+    "transfer_guaranteed": {
+      "missingRuns": 0,
+      "lastCount": 16
+    },
+    "call_light": {
+      "missingRuns": 0,
+      "lastCount": 3525
+    },
+    "call_typical": {
+      "missingRuns": 2,
+      "lastCount": 0
+    },
+    "call_heavy_state": {
+      "missingRuns": 1,
+      "lastCount": 0
+    },
+    "call_c2c": {
+      "missingRuns": 1,
+      "lastCount": 0
+    },
+    "call_event": {
+      "missingRuns": 0,
+      "lastCount": 21
+    },
+    "shielded_transfer_2": {
+      "missingRuns": 0,
+      "lastCount": 29
+    },
+    "deploy_small": {
+      "missingRuns": 0,
+      "lastCount": 3
+    },
+    "deploy_medium": {
+      "missingRuns": 0,
+      "lastCount": 3
+    },
+    "deploy_large": {
+      "missingRuns": 0,
+      "lastCount": 3
+    }
+  }
+}
